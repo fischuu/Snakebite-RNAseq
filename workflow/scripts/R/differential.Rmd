@@ -1,0 +1,131 @@
+---
+title: "Snakebite-RNAseq"
+subtitle: "Module report: differential"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+geometry: margin=2cm
+fontsize: 10pt
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, results = "asis")
+source(file.path(pipeline_folder, "workflow", "scripts", "R", "report_helpers.R"), local = knitr::knit_global())
+report_start("differential")
+
+folder <- function(...) p("results", "differential", "edger", ...)
+summary <- load_tool("edgeR", read_table_quiet(folder("summary.tsv"), col_types = cols(contrast = "c", column = "c", group = "c", reference = "c")))
+results <- load_tool("edgeR's tables", map(setNames(summary$contrast, summary$contrast), function(name) {
+  read_table_quiet(folder("genes", paste0(name, ".tsv")), col_types = cols(gene_id = "c", gene_name = "c", gene_biotype = "c", direction = "c"), quote = "")
+}), list())
+design <- load_tool("the design", read.delim(p(ctx$config[["design-file"]] %||% "config/design.tsv"), comment.char = "#", colClasses = "character"), data.frame())
+settings <- ctx$params$differential$edger
+DIRECTIONS <- c(up = PALETTE[[6]], down = PALETTE[[1]], no = "grey70")
+```
+
+```{r brief}
+section("Results in brief", {
+  if (nrow(summary) == 0) {
+    no_output("edgeR", "results/differential/edger/")
+  } else {
+    bullets(paste0(
+      "**", summary$contrast, "** (", summary$group, " against ", summary$reference, ", ", summary$samples_group, " and ", summary$samples_reference, " samples): **",
+      fmt_int(summary$up), " genes up and ", fmt_int(summary$down), " down**, of ", fmt_int(summary$genes_tested), " tested."
+    ))
+    para("A gene is up if it has more RNA in the first group. The genes are called with a false discovery rate of ", fmt_pct(100 * settings$fdr, 0), ", so up to about that share of them can be wrong",
+         if (settings$fold_change > 1) paste0(", and the test is against changes of up to ", settings$fold_change, " times") else "", ".")
+    few <- filter(summary, pmin(samples_group, samples_reference) < 6)
+    if (nrow(few) > 0) {
+      para(
+        "**Few samples.** ", paste0("`", few$contrast, "`", collapse = ", "), if (nrow(few) == 1) " has" else " have", " a group with less than 6 samples. Lists of genes from such small groups often differ a lot if a study is repeated, ",
+        "so treat single genes as candidates, and rather look at what many of them have in common."
+      )
+    }
+  }
+})
+```
+
+```{r design}
+section("Samples and model", {
+  if (nrow(design) > 0) {
+    para("The model is `", settings$formula, "`, with the counts of ", settings$counts, ".")
+    columns <- setdiff(names(design), "sample_id")
+    sizes <- design %>% count(across(all_of(columns)), name = "Samples")
+    show_table(sizes, "Samples for each combination in config/design.tsv", "design", export = design, max_rows = 40)
+    spread <- load_tool("the dispersions", read_table_quiet(folder("dispersions.tsv"), col_types = "cdd"))
+    if (nrow(spread) > 0) {
+      show_figure(
+        ggplot(spread, aes(average_log2_cpm, sqrt(quasi_dispersion))) +
+          geom_point(size = 0.4, alpha = 0.4, colour = PALETTE[[1]]) +
+          labs(x = "Average expression (log2 of the counts per million)", y = "Square root of the dispersion") +
+          theme_report(),
+        "dispersions",
+        "How much each gene varies between samples of one group, compared with what its number of reads explains (1). Values far above 1 for most genes mean that something which isn't in the formula differs between the samples.",
+        height = 2.8
+      )
+    }
+  }
+})
+```
+
+```{r contrasts}
+section("The comparisons", {
+  if (length(results) == 0) {
+    no_output("edgeR's tables", "results/differential/edger/genes/")
+  } else {
+    for (name in names(results)) {
+      table <- results[[name]]
+      row <- filter(summary, contrast == name)
+      heading(paste0(name, ": ", row$group, " against ", row$reference), 2)
+      shown <- table %>% mutate(direction = factor(direction, levels = names(DIRECTIONS))) %>% arrange(desc(direction))
+      show_figure(
+        ggplot(shown, aes(average_log2_cpm, log2_fold_change, colour = direction)) +
+          geom_hline(yintercept = 0, colour = "grey50", linewidth = 0.3) +
+          geom_point(size = 0.6, alpha = 0.6) +
+          scale_colour_manual(values = DIRECTIONS, name = NULL, drop = FALSE) +
+          labs(x = "Average expression (log2 of the counts per million)", y = "Change (log2)") +
+          theme_report(),
+        paste0(name, "_changes"),
+        paste0("Change and expression of each gene for ", name, ". The cloud should lie around zero. If it doesn't, the normalisation may not fit, for example if most genes changed."),
+        height = 3
+      )
+      show_figure(
+        ggplot(table, aes(p_value)) +
+          geom_histogram(breaks = seq(0, 1, 0.025), fill = PALETTE[[1]]) +
+          labs(x = "P value", y = "Genes") +
+          theme_report(),
+        paste0(name, "_p_values"),
+        "Distribution of the P values. It should be flat with a peak on the left. A peak on the right, or a hill in the middle, means that the model doesn't fit the samples.",
+        height = 2.3
+      )
+      top <- filter(table, direction != "no")
+      if (nrow(top) == 0) {
+        para("No gene is different at this false discovery rate.")
+      } else {
+        show_table(
+          top %>% transmute(Gene = gene_id, Name = coalesce(gene_name, "-"), Biotype = coalesce(gene_biotype, "-"), `Change (log2)` = fmt_num(log2_fold_change, 2), Expression = fmt_num(average_log2_cpm), FDR = formatC(fdr, format = "e", digits = 1)),
+          paste0("Genes that differ in ", name, ", with the smallest P values first"),
+          paste0(name, "_genes"),
+          export = top,
+          max_rows = 25
+        )
+      }
+      para("All tested genes are in `results/differential/edger/genes/", name, ".tsv`.")
+    }
+  }
+})
+```
+
+```{r methods}
+section("Methods text", {
+  para("You can use or adapt this text for a paper. It describes what the rules of this module did.")
+  para(
+    "> Differences between groups were tested with ", tv("edgeR"), " on the counts of ", if (settings$counts == "salmon") "salmon" else "featureCounts", ". Genes with few reads were left out with filterByExpr (min.count = ", settings$min_count,
+    "), and the libraries were normalised with TMM. A quasi-likelihood negative binomial model with the formula ", settings$formula, " was fitted with robust estimation of the dispersions, and tested with ",
+    if (settings$fold_change > 1) paste0("glmTreat against a change of ", settings$fold_change, " times") else "quasi-likelihood F-tests",
+    ". P values were adjusted with the method of Benjamini and Hochberg, and genes with a false discovery rate below ", settings$fdr, " were called different."
+  )
+})
+```
+
+```{r end}
+report_end(c(edger = "A table for each comparison, their summary, and the dispersions of the genes"))
+```

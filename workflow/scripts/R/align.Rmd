@@ -1,0 +1,226 @@
+---
+title: "Snakebite-RNAseq"
+subtitle: "Module report: align"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+geometry: margin=2cm
+fontsize: 10pt
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, results = "asis")
+source(file.path(pipeline_folder, "workflow", "scripts", "R", "report_helpers.R"), local = knitr::knit_global())
+report_start("align")
+
+star_files <- sample_files(file.path("align", "star"), ".Log.final.out")
+star <- load_tool("STAR", map_dfr(names(star_files), ~ mutate(read_star_log(star_files[[.x]]), sample = .x, .before = 1)))
+strand_files <- sample_files(file.path("align", "strandedness"), ".tsv")
+strands <- load_tool("the check of the strands", map_dfr(names(strand_files), ~ as_tibble(as.list(read_key_values(strand_files[[.x]])))))
+if (nrow(strands) > 0) strands <- mutate(strands, across(c(forward_pairs, reverse_pairs, forward_pct), as.numeric))
+junction_files <- sample_files(file.path("align", "star"), ".SJ.out.tab")
+junctions <- load_tool("STAR's junctions", map(junction_files, function(file) {
+  read_tsv(file, col_names = c("chromosome", "start", "end", "strand", "motif", "known", "unique", "multiple", "overhang"),
+           col_types = "cddddiddd", progress = FALSE)
+}), list())
+SHARES <- seq(0.05, 1, by = 0.05)
+```
+
+```{r brief}
+section("Results in brief", {
+  if (nrow(star) == 0) {
+    no_output("STAR", "results/align/star/")
+  } else {
+    one <- 100 * star$one_place / star$pairs
+    para(
+      "In **", plural(nrow(star), "sample"), "**, between ", fmt_pct(min(one)), " and ", fmt_pct(max(one)), " of the clean read pairs map to one place of the genome, which is ",
+      fmt_int(mean(star$one_place)), " pairs per sample on average."
+    )
+    limits <- ctx$params$qc$samples
+    low <- star$sample[one < (limits$min_mapped %||% 70)]
+    kinds <- if (nrow(strands) > 0) table(strands$detected) else integer(0)
+    unclear <- filter(strands, detected == "unclear")
+    differs <- filter(strands, detected != used, detected != "unclear")
+    bullets(c(
+      if (length(low) > 0) {
+        paste0("**Few pairs map** in ", paste0("`", low, "`", collapse = ", "), ". The reads can come from another species, or from ribosomal RNA, which fits many places.")
+      } else {
+        "No sample is below the limit `qc: samples: min_mapped` of `config/params.yaml`."
+      },
+      if (length(kinds) > 0) paste0("Types of the libraries, found from the reads: ", paste0(kinds, " ", names(kinds), collapse = ", "), "."),
+      if (length(setdiff(names(kinds), "unclear")) > 1) {
+        "**The samples don't all have the same type of library.** Each one is counted in its own way, but libraries from different kits differ in much more, so don't compare them without a correction."
+      },
+      if (nrow(unclear) > 0) {
+        paste0("**Unclear type of library** in ", paste0("`", unclear$sample_id, "`", collapse = ", "), ", so it was counted as unstranded. DNA in the sample is a frequent reason.")
+      },
+      if (nrow(differs) > 0) {
+        paste0("**The reads say something else than the setting** `align: strandedness: library` in ", paste0("`", differs$sample_id, "`", collapse = ", "), ".")
+      }
+    ))
+  }
+})
+```
+
+```{r table}
+section("The alignments of each sample", {
+  if (nrow(star) > 0) {
+    show_table(
+      star %>% transmute(
+        Sample = sample, `Clean pairs` = fmt_int(pairs), `One place` = fmt_pct(100 * one_place / pairs), `Several places` = fmt_pct(100 * several_places / pairs),
+        `Too many places` = fmt_pct(100 * too_many_places / pairs), Unmapped = fmt_pct(100 * unmapped / pairs), `Mapped length` = fmt_num(mapped_length),
+        `Splices per pair` = fmt_num(splices / one_place, 2), Mismatches = fmt_pct(mismatch_pct, 2)
+      ),
+      paste0("Alignments per sample. Only pairs with one place count for genes in featureCounts, while salmon also uses the others. Too many places are more than ", ctx$params$align$star$places,
+             ". The mapped length is the sum of both reads"),
+      "alignments",
+      export = star,
+      max_rows = 60
+    )
+    kinds <- c(one_place = "One place", several_places = "Several places", too_many_places = "Too many places", unmapped = "Unmapped")
+    long <- star %>%
+      select(sample, all_of(names(kinds)), pairs) %>%
+      pivot_longer(all_of(names(kinds))) %>%
+      mutate(name = factor(kinds[name], levels = rev(kinds)), share = 100 * value / pairs, sample = sample_factor(sample))
+    show_figure(
+      ggplot(long, aes(share, sample, fill = name)) +
+        geom_col() +
+        scale_fill_manual(values = setNames(PALETTE[c(1, 5, 2, 8)], kinds), name = NULL, guide = guide_legend(reverse = TRUE)) +
+        labs(x = "Clean read pairs (%)", y = NULL) +
+        theme_report() +
+        library_axis(nrow(star)),
+      "alignments",
+      "Where the read pairs of each sample map.",
+      height = rows_height(nrow(star))
+    )
+  }
+})
+```
+
+```{r strands}
+section("Type of the libraries", {
+  if (nrow(strands) == 0) {
+    no_output("the check of the strands", "results/align/strandedness/")
+  } else {
+    settings <- ctx$params$align$strandedness
+    para(
+      "A stranded library keeps which strand of the DNA the RNA came from. In a **forward** library, the first read of a pair has the sequence of the RNA, and in a **reverse** one, the second. ",
+      "With the wrong type, most reads count for no gene, or for a gene on the other strand. So the pipeline looks on which strand of the genes the reads are, and tells it to featureCounts, StringTie, salmon and Picard."
+    )
+    show_table(
+      strands %>% transmute(
+        Sample = sample_id, `Forward pairs` = fmt_int(forward_pairs), `Reverse pairs` = fmt_int(reverse_pairs), Forward = fmt_pct(forward_pct), `The reads say` = detected, Setting = setting, `Counted as` = used
+      ),
+      "Read pairs on genes, if the library is taken as forward or as reverse. An unstranded library has about the same number for both",
+      "strandedness",
+      export = strands,
+      max_rows = 60
+    )
+    show_figure(
+      ggplot(strands, aes(forward_pct, sample_factor(sample_id), colour = detected)) +
+        annotate("rect", xmin = 100 * (1 - settings$unstranded), xmax = 100 * settings$unstranded, ymin = -Inf, ymax = Inf, fill = "grey60", alpha = 0.25) +
+        geom_vline(xintercept = 100 * c(1 - settings$stranded, settings$stranded), linetype = "dashed", colour = "grey40") +
+        geom_point(size = 1.8) +
+        scale_colour_manual(values = c(forward = PALETTE[[1]], reverse = PALETTE[[3]], unstranded = PALETTE[[2]], unclear = PALETTE[[6]]), name = NULL) +
+        coord_cartesian(xlim = c(0, 100)) +
+        labs(x = "Read pairs in the direction of a forward library (%)", y = NULL) +
+        theme_report() +
+        library_axis(nrow(strands)),
+      "strandedness",
+      "Direction of the read pairs on genes. Samples outside the dashed lines are stranded, and those in the grey area are not.",
+      height = rows_height(nrow(strands))
+    )
+  }
+})
+```
+
+```{r junctions}
+section("Splice junctions", {
+  if (length(junctions) == 0) {
+    no_output("STAR's junctions", "results/align/star/")
+  } else if (!is_true(ctx$params$align$star$introns)) {
+    para("The mapping ran without introns, so there are no junctions.")
+  } else {
+    numbers <- map_dfr(names(junctions), function(sample) {
+      j <- filter(junctions[[sample]], unique > 0)
+      tibble(sample = sample, known = sum(j$known == 1), new = sum(j$known == 0), reads_known = sum(j$unique[j$known == 1]), reads_new = sum(j$unique[j$known == 0]))
+    })
+    show_table(
+      numbers %>% transmute(
+        Sample = sample, `Known junctions` = fmt_int(known), `New junctions` = fmt_int(new), `Reads over known ones` = fmt_int(reads_known), `Reads over new ones` = fmt_int(reads_new),
+        `Share of new ones` = fmt_pct(100 * reads_new / (reads_known + reads_new), 2)
+      ),
+      "Splice junctions with at least one read that maps only there. Known ones are in the annotation. Many junctions are new, but few reads are over them, as most come from rare mistakes",
+      "junctions",
+      export = numbers,
+      max_rows = 60
+    )
+    curves <- map_dfr(names(junctions), function(sample) {
+      counts <- junctions[[sample]]$unique[junctions[[sample]]$known == 1]
+      tibble(sample = sample, share = 100 * SHARES, found = expected_found(counts, SHARES))
+    })
+    write_tsv(curves, file.path(ctx$tables, "junction_saturation.tsv"))
+    show_figure(
+      ggplot(curves, aes(share, found, group = sample)) +
+        geom_line(colour = PALETTE[[1]], alpha = 0.6, linewidth = 0.4) +
+        expand_limits(y = 0) +
+        labs(x = "Share of the reads (%)", y = "Known junctions found") +
+        theme_report(),
+      "junction_saturation",
+      "How many known junctions each sample would show with less reads, one line per sample. A line that is still rising at the right end means that more reads would find more junctions, which matters for studies of splicing.",
+      height = 2.8
+    )
+  }
+})
+```
+
+```{r chromosomes}
+section("Reads per chromosome", {
+  files <- sample_files(file.path("align", "bam"), ".idxstats.tsv")
+  if (length(files) == 0) {
+    no_output("samtools idxstats", "results/align/bam/")
+  } else {
+    per <- map_dfr(names(files), function(sample) {
+      read_tsv(files[[sample]], col_names = c("chromosome", "length", "mapped", "unmapped"), col_types = "cddd", progress = FALSE) %>%
+        filter(chromosome != "*") %>%
+        transmute(sample = sample, chromosome, mapped, share = 100 * mapped / max(1, sum(mapped)))
+    })
+    write_tsv(per, file.path(ctx$tables, "reads_per_chromosome.tsv"))
+    per$kind <- top_n_other(per$chromosome, per$share, n = 30)
+    tiles <- per %>% group_by(sample, kind) %>% summarise(share = sum(share), .groups = "drop")
+    order <- c(intersect(unique(per$chromosome), tiles$kind), "Other")
+    show_figure(
+      ggplot(tiles, aes(factor(kind, levels = order), sample_factor(sample), fill = share)) +
+        geom_tile(colour = "white", linewidth = 0.2) +
+        scale_fill_gradient(low = "grey97", high = PALETTE[[1]], name = "Reads (%)") +
+        labs(x = NULL, y = NULL) +
+        theme_report() +
+        theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1), legend.key.width = unit(0.9, "cm")) +
+        library_axis(length(files)),
+      "reads_per_chromosome",
+      "Share of the mapped reads on each chromosome. Much RNA of the mitochondrion (MT) is usual in muscle and heart. In other tissues, it can come from dying cells.",
+      height = rows_height(length(files), 0.2, 1.8)
+    )
+  }
+})
+```
+
+```{r methods}
+section("Methods text", {
+  para("You can use or adapt this text for a paper. It describes what the rules of this module did.")
+  settings <- ctx$params$align$star
+  para(
+    "> Reads were mapped with ", tv("STAR"), if (!is_true(settings$introns)) " without introns" else if (settings$twopass == "Basic") " in its two-pass mode", ", with up to ", settings$places,
+    " places for each read and mismatches in up to ", fmt_num(100 * settings$mismatches, 0), "% of its bases. The strandedness of each library was ",
+    if (identical(ctx$params$align$strandedness$library, "auto")) "found from the strand of its reads on the annotated genes" else paste0("set to ", ctx$params$align$strandedness$library),
+    ". Alignments were sorted and summarised with ", tv("SAMtools"), "."
+  )
+})
+```
+
+```{r end}
+report_end(c(
+  star = "STAR's logs, splice junctions and counts per gene",
+  bam = "Alignments of each sample, sorted, and their numbers",
+  strandedness = "The type of each library",
+  coverage = "Coverage along the genome, if coverage is in align_extra"
+))
+```

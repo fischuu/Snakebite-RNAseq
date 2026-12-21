@@ -1,6 +1,12 @@
 include: "stringtie.smk"
+include: "gffcompare.smk"
+include: "gffread.smk"
+
 
 rule assemble:
-    """Assemble and merge transcripts for every sample (StringTie)"""
+    """Assemble the transcripts of all samples, and compare them with the annotation"""
     input:
-        rules.assemble__stringtie__merge.output,
+        rules.assemble__stringtie.input,
+        rules.assemble__gffcompare.input,
+        rules.assemble__gffread.input,
+        PIPELINE_REPORT / "assemble.pdf",

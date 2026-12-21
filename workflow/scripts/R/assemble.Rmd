@@ -1,0 +1,151 @@
+---
+title: "Snakebite-RNAseq"
+subtitle: "Module report: assemble"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+geometry: margin=2cm
+fontsize: 10pt
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, results = "asis")
+source(file.path(pipeline_folder, "workflow", "scripts", "R", "report_helpers.R"), local = knitr::knit_global())
+report_start("assemble")
+
+folder <- function(name) p("results", "assemble", "gffcompare", name)
+transcripts <- load_tool("gffcompare", read_table_quiet(folder("transcripts.tsv"), col_types = cols(.default = "c", exons = "d", length = "d", start = "d", end = "d"), quote = ""))
+genes <- load_tool("gffcompare's genes", read_table_quiet(folder("genes.tsv"), col_types = cols(.default = "c", transcripts = "d", start = "d", end = "d"), quote = ""))
+# What the pipeline calls the kinds of transcripts, and which class codes of gffcompare they have
+CODES <- c(
+  `=` = "The same introns as an annotated transcript", c = "Inside of an annotated transcript", k = "Contains an annotated transcript",
+  j = "Shares a splice junction with an annotated gene", m = "Keeps all introns that another transcript removes", n = "Keeps some introns that another transcript removes",
+  e = "One exon that reaches into an intron", o = "Overlaps an annotated exon", s = "Overlaps an intron on the other strand, often a mistake of the mapping",
+  x = "Overlaps an exon on the other strand", i = "Completely within an intron", y = "An annotated gene is within its intron", p = "Close to an annotated gene, without overlap",
+  r = "Repeat", u = "Between the annotated genes"
+)
+KINDS <- c(PALETTE[[1]], PALETTE[[5]], PALETTE[[2]], PALETTE[[8]])
+kind_names <- unique(c("known", "new isoform", "new gene", sort(unique(transcripts$kind))))
+kind_colours <- setNames(rep_len(KINDS, length(kind_names)), kind_names)
+```
+
+```{r brief}
+section("Results in brief", {
+  if (nrow(transcripts) == 0) {
+    no_output("gffcompare", "results/assemble/gffcompare/")
+  } else {
+    per <- table(factor(transcripts$kind, levels = kind_names))
+    fresh <- sum(genes$kind == "new gene")
+    para(
+      "The joint set of all samples has **", plural(nrow(transcripts), "transcript"), "** of ", plural(nrow(genes), "gene"), ": ",
+      paste0(names(per), " ", fmt_int(per), collapse = ", "), ". **", plural(fresh, "gene"), "** ", if (fresh == 1) "isn't" else "aren't", " in the annotation."
+    )
+    single <- transcripts %>% filter(kind == "new gene") %>% summarise(share = 100 * mean(exons == 1))
+    bullets(c(
+      "All annotated transcripts are in this set, also those without reads, so that it can replace the annotation.",
+      if (per[["new gene"]] > 0 && single$share > 0) {
+        paste0(fmt_pct(single$share), " of the transcripts of new genes have only one exon. Many of these are pieces of unspliced RNA or of DNA and not genes, so look at them before you report them.")
+      }
+    ))
+  }
+})
+```
+
+```{r classes}
+section("How the transcripts compare with the annotation", {
+  if (nrow(transcripts) > 0) {
+    classes <- transcripts %>%
+      group_by(class_code, kind) %>%
+      summarise(transcripts = n(), one_exon_pct = 100 * mean(exons == 1), median_length = median(length), .groups = "drop") %>%
+      mutate(meaning = coalesce(unname(CODES[class_code]), "See the manual of gffcompare")) %>%
+      arrange(desc(transcripts))
+    show_table(
+      classes %>% transmute(Code = class_code, Meaning = meaning, `Counts as` = kind, Transcripts = fmt_int(transcripts), `One exon` = fmt_pct(one_exon_pct), `Median length` = fmt_bp(median_length)),
+      "Transcripts by the class codes of gffcompare",
+      "classes",
+      export = classes
+    )
+    shapes <- transcripts %>%
+      mutate(exons = factor(ifelse(exons >= 10, "10+", as.character(exons)), levels = c(1:9, "10+")), kind = factor(kind, levels = kind_names)) %>%
+      count(kind, exons) %>%
+      group_by(kind) %>%
+      mutate(share = 100 * n / sum(n)) %>%
+      ungroup()
+    show_figure(
+      ggplot(shapes, aes(exons, share, fill = kind)) +
+        geom_col(show.legend = FALSE) +
+        facet_wrap(~kind) +
+        scale_fill_manual(values = kind_colours) +
+        labs(x = "Exons", y = "Transcripts (%)") +
+        theme_report(),
+      "exons",
+      "Number of exons of the transcripts.",
+      height = 2.6
+    )
+  }
+})
+```
+
+```{r accuracy}
+section("Agreement with the annotation", {
+  file <- folder("assembled.stats")
+  if (!file.exists(file)) {
+    no_output("gffcompare", "results/assemble/gffcompare/")
+  } else {
+    lines <- grep("level:", readLines(file, warn = FALSE), value = TRUE)
+    numbers <- map_dfr(lines, function(line) {
+      values <- as.numeric(regmatches(sub(".*:", "", line), gregexpr("[0-9.]+", sub(".*:", "", line)))[[1]])
+      tibble(level = trimws(sub(" level:.*", "", line)), sensitivity = values[[1]], precision = values[[2]])
+    })
+    show_table(
+      numbers %>% transmute(Level = level, `Of the annotation, found` = fmt_pct(sensitivity), `Of the joint set, annotated` = fmt_pct(precision)),
+      "Agreement of the joint set with the annotation. The first column is near 100%, because the annotation is part of the joint set",
+      "agreement",
+      export = numbers
+    )
+  }
+})
+```
+
+```{r samples}
+section("Transcripts per sample", {
+  files <- sample_files(file.path("assemble", "stringtie"), ".gtf")
+  if (length(files) == 0) {
+    no_output("StringTie", "results/assemble/stringtie/")
+  } else {
+    per <- map_dfr(names(files), function(sample) {
+      feature <- read_tsv(files[[sample]], comment = "#", col_names = FALSE, col_types = "--c------", quote = "", progress = FALSE)[[1]]
+      tibble(sample = sample, transcripts = sum(feature == "transcript"), exons = sum(feature == "exon"))
+    })
+    show_figure(
+      ggplot(per, aes(transcripts, sample_factor(sample))) +
+        geom_col(fill = PALETTE[[1]]) +
+        labs(x = "Transcripts", y = NULL) +
+        theme_report() +
+        library_axis(nrow(per)),
+      "transcripts_per_sample",
+      "Transcripts that StringTie found in each sample, before they were put together.",
+      height = rows_height(nrow(per))
+    )
+    write_tsv(per, file.path(ctx$tables, "transcripts_per_sample.tsv"))
+  }
+})
+```
+
+```{r methods}
+section("Methods text", {
+  para("You can use or adapt this text for a paper. It describes what the rules of this module did.")
+  settings <- ctx$params$assemble$stringtie
+  para(
+    "> Transcripts of each sample were assembled with ", tv("StringTie"), " with the annotation as a guide. The transcripts of all samples were put together with its merge mode, for ",
+    "transcripts with at least ", settings$merge_min_tpm, " TPM and ", settings$merge_min_length, " bases. The joint set was compared with the annotation with ", tv("gffcompare"), "."
+  )
+})
+```
+
+```{r end}
+report_end(c(
+  stringtie = "Transcripts of each sample",
+  merged = "The joint set of transcripts of all samples",
+  gffcompare = "Comparison of the joint set with the annotation, and tables of its genes and transcripts",
+  gffread = "The sequences of the transcripts in the joint set"
+))
+```

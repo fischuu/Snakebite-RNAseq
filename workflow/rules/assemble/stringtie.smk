@@ -1,14 +1,19 @@
 rule assemble__stringtie__run:
-    """Assemble one sample's transcripts from its genome alignment (StringTie)"""
+    """Assemble the transcripts of one sample from its alignments, with the annotation as a guide"""
     input:
-        bam=rules.align__star__map.output.bam,
-        annotation=features["references"]["annotation"],
+        bam=SAMPLE_BAM,
+        gtf=GENES_GTF,
+        strandedness=SAMPLE_STRANDEDNESS,
     output:
-        STRINGTIE / "{sample_id}.stringtie.gtf"
+        STRINGTIE / "{sample_id}.gtf",
     log:
-        STRINGTIE / "{sample_id}.log"
+        STRINGTIE / "{sample_id}.log",
     benchmark:
-        STRINGTIE / "benchmark" / "{sample_id}.tsv"
+        STRINGTIE / "benchmark/{sample_id}.tsv"
+    container:
+        docker["stringtie"]
+    params:
+        extra=params["assemble"]["stringtie"]["extra"],
     threads: esc("cpus", "assemble__stringtie__run")
     resources:
         runtime=esc("runtime", "assemble__stringtie__run"),
@@ -16,55 +21,34 @@ rule assemble__stringtie__run:
         cpus_per_task=esc("cpus", "assemble__stringtie__run"),
         slurm_partition=esc("partition", "assemble__stringtie__run"),
         gres=lambda wc, attempt: f"{get_resources(wc, attempt, 'assemble__stringtie__run')['nvme']}",
-        attempt=get_attempt,
-    container:
-        docker["stringtie"]
+        attempt=esc("attempt", "assemble__stringtie__run"),
     shell:
         """
         exec > {log} 2>&1
-        stringtie {input.bam} -p {threads} -G {input.annotation} -v -o {output}
+        # Empty for a library without strands
+        strand=$(awk '$1 == "stringtie" {{print $2}}' {input.strandedness})
+        debug "sample={wildcards.sample_id} strand=$strand threads={threads} extra={params.extra}"
+        stringtie {input.bam} -G {input.gtf} -o {output} -l {wildcards.sample_id} -p {threads} $strand {params.extra}
         """
 
-rule assemble__stringtie__compose_merge:
-    """List every sample's assembled GTF for stringtie --merge"""
-    input:
-        files=expand(str(STRINGTIE / "{sample_id}.stringtie.gtf"), sample_id=SAMPLES)
-    output:
-        txt=STRINGTIE / "stringtie_gtfs.txt"
-    log:
-        STRINGTIE / "compose_merge.log"
-    benchmark:
-        STRINGTIE / "benchmark" / "compose_merge.tsv"
-    params:
-        folder=str(STRINGTIE),
-        script=os.path.join(SCRIPT_FOLDER, "composeMerge.sh"),
-    threads: esc("cpus", "assemble__stringtie__compose_merge")
-    resources:
-        runtime=esc("runtime", "assemble__stringtie__compose_merge"),
-        mem_mb=esc("mem_mb", "assemble__stringtie__compose_merge"),
-        cpus_per_task=esc("cpus", "assemble__stringtie__compose_merge"),
-        slurm_partition=esc("partition", "assemble__stringtie__compose_merge"),
-        gres=lambda wc, attempt: f"{get_resources(wc, attempt, 'assemble__stringtie__compose_merge')['nvme']}",
-        attempt=get_attempt,
-    shell:
-        """
-        exec > {log} 2>&1
-        {params.script} {params.folder} {output.txt}
-        """
 
 rule assemble__stringtie__merge:
-    """Merge every sample's assembled transcripts into one consensus GTF (StringTie --merge)"""
+    """Join the transcripts of all samples and those of the annotation into one set"""
     input:
-        gtfs=rules.assemble__stringtie__compose_merge.output.txt,
-        annotation=features["references"]["annotation"],
+        gtfs=[STRINGTIE / f"{sample_id}.gtf" for sample_id in SAMPLES],
+        annotation=GENES_GTF,
     output:
-        STRINGTIE / "merged_STRG.gtf"
+        ASSEMBLED_GTF,
     log:
-        STRINGTIE / "merge.log"
+        MERGED / "transcripts.log",
     benchmark:
-        STRINGTIE / "benchmark" / "merge.tsv"
+        MERGED / "benchmark/transcripts.tsv"
+    container:
+        docker["stringtie"]
     params:
-        tpm=params["assemble"]["stringtie"]["tpm"],
+        min_tpm=params["assemble"]["stringtie"]["merge_min_tpm"],
+        min_length=params["assemble"]["stringtie"]["merge_min_length"],
+        extra=params["assemble"]["stringtie"]["merge_extra"],
     threads: esc("cpus", "assemble__stringtie__merge")
     resources:
         runtime=esc("runtime", "assemble__stringtie__merge"),
@@ -72,11 +56,19 @@ rule assemble__stringtie__merge:
         cpus_per_task=esc("cpus", "assemble__stringtie__merge"),
         slurm_partition=esc("partition", "assemble__stringtie__merge"),
         gres=lambda wc, attempt: f"{get_resources(wc, attempt, 'assemble__stringtie__merge')['nvme']}",
-        attempt=get_attempt,
-    container:
-        docker["stringtie"]
+        attempt=esc("attempt", "assemble__stringtie__merge"),
     shell:
         """
         exec > {log} 2>&1
-        stringtie --merge -G {input.annotation} -F 0 -T {params.tpm} -o {output} {input.gtfs}
+        debug "min_tpm={params.min_tpm} min_length={params.min_length} extra={params.extra}"
+        # Only -T limits the expression. Without -F 0, StringTie would also ask for an FPKM of 1
+        stringtie --merge -G {input.annotation} -o {output} -p {threads} \
+            -F 0 -T {params.min_tpm} -m {params.min_length} {params.extra} {input.gtfs}
         """
+
+
+rule assemble__stringtie:
+    """The transcripts of each sample, and the set made from all of them"""
+    input:
+        [STRINGTIE / f"{sample_id}.gtf" for sample_id in SAMPLES],
+        ASSEMBLED_GTF,

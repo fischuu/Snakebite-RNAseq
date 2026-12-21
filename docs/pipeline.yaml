@@ -2,108 +2,114 @@
 #
 # Everything in here is public, also while the repository is private: no names of colleagues, projects or accounts.
 # Text is plain, with `code`, **bold** and [links](https://...) if needed. Paths start in the project folder.
+# Each text stays on one line, however long it is.
 #
-# Not in here, as it is read from the pipeline itself: the version (CHANGELOG), the order of the modules (Snakefile) and the columns of the
-# sample sheet. The tools are listed here only as long as the pipeline has no workflow/scripts/R/report_tools.tsv, which other pipelines have.
+# Not in here, as it is read from the pipeline itself: the version (CHANGELOG), the order of the modules (Snakefile), the tools with
+# their versions and references (workflow/scripts/R/report_tools.tsv and tool_versions.tsv), and the columns of the sample sheet.
 ---
 format: 1
 name: RNAseq
-question: Which genes are active, and how strongly?
-summary: Bulk RNA-seq from the reads to gene counts, with trimming, optional decontamination, alignment with STAR, transcript assembly and quantification.
+question: "Which genes are active, and where do they differ?"
+summary: "Expression of genes and transcripts from bulk RNA, with a verdict for each sample, with transcripts that the annotation doesn't have, and with tests for differences between groups."
 
-data: [RNA-seq, metatranscriptome]  # What goes in. One or more of: shotgun metagenome, metatranscriptome, amplicon, whole genome, GBS, RNA-seq, small RNA, long reads
-topics: [expression]  # What comes out. One or more of: data quality, identity, community, function, genomes, variants, expression
+data: [RNA-seq]  # What goes in. One or more of: shotgun metagenome, metatranscriptome, amplicon, whole genome, GBS, RNA-seq, small RNA, long reads
+topics: [expression, data quality]  # What comes out. One or more of: data quality, identity, community, function, genomes, variants, expression
 after: []  # Pipelines whose finished project this one needs, by the name of their repository
 
 about:
-  - One of the oldest Snakebite pipelines, rewritten in 2026 to follow the shared format.
+  - "Works for any species with a genome and an annotation of its genes. The defaults suit poly(A) libraries of animals and plants, and the documents have settings for total RNA, poor samples, fungi and bacteria."
+  - "Samples are judged but not thrown out, and contaminants are only removed if you name them. Both decisions stay yours."
 highlights:
-  Clean before you count: reads can be cleaned against any number of genomes first, one after the other.
-  Known and new transcripts: StringTie assembles transcripts over all samples, and featureCounts counts both the known genes and the assembled ones.
-  Also for metatranscriptomes: a switch changes the alignment to suit them.
+  "It finds out how the libraries are stranded": "A wrong setting for this loses most counts without any error. The reads of each sample decide, and a sample that differs from the others gets a warning."
+  "Two ways to the same genes": "STAR with featureCounts counts reads in genes, and salmon estimates transcripts on a way of its own. The report shows where they disagree."
+  "Samples are judged before they are compared": "DNA, ribosomal RNA, broken RNA, duplicates and outliers come together in one table, with the reasons."
+  "New transcripts in order": "What StringTie assembles is sorted into known transcripts, new isoforms, possible new genes and probable artefacts."
 not_for:
-  - Single reads. The pipeline expects pairs.
-  - Single cells. All steps are for bulk RNA.
-  - Differential expression. The counts are made for that, but the test is yours.
+  - "Single reads, long reads, and kits that only read the 3' ends."
+  - "Single cells."
+  - "Small RNA. The miRNA pipeline is for that."
+  - "UMIs, which are not used, and tests for splicing. The alignments come in a format that the tools for splicing take."
 
 status:
-  state: moving  # One of: in use, first runs, simulated data, in development, moving, retired
+  state: simulated data  # One of: in use, first runs, simulated data, in development, moving, retired
   tested:
-    - The version in the shared format passed dry runs, and tests of its retries on a small test cluster.
-    - It is still under development, and possibly not stable yet.
+    - "A project with eight simulated samples went from the reads to all reports with the real tools, and all 19 comparisons with what had been put into the data came out right: the types of the libraries, ribosomal RNA, a bacterium, broken RNA, DNA, duplicates, new transcripts and the genes that differ."
+    - "MultiQC was replaced by a placeholder there. It has not been run with real samples or on a cluster yet."
 
 input:
-  - Paired reads of bulk RNA, one or several lanes for each sample
-  - A reference genome (FASTA) and its annotation (GTF)
+  - "Paired short reads of RNA, one or several lanes for each sample"
+  - "A genome (FASTA) and its genes (GTF), from the same source"
 needs:
-  - Genomes to clean against, if you want this step.
+  - "Memory of about 10 times the size of the genome for the mapping, so 30 GB for a mammal."
+  - "For the tests, the groups of the samples, with 5 or more in each if possible. Sequences to remove, such as ribosomal RNA, are optional."
 
 # One entry for each folder in workflow/rules/. `first: true` marks the results to look at first.
 modules:
   reads:
-    question: Are the raw reads all right?
-    does: Links the reads of each lane, and checks them.
+    question: "Are the raw reads all right?"
+    does: "Links the reads under uniform names, and checks them with FastQC."
     results:
       - path: results/reads/
-        is: FastQC of each file, and all of them together in MultiQC
-    tools:
-      - {name: FastQC, purpose: Quality of the raw reads}
-      - {name: MultiQC, version: "1.9", purpose: All reports in one page}
+        is: "The links, and the report of FastQC next to each"
   reference:
-    question: Are genome and annotation ready?
-    does: Builds the index for STAR, and on request the one for RSEM.
+    question: "Do the genome and its genes fit together?"
+    does: "Checks the names and lengths of the chromosomes in both files, makes tables of all genes and transcripts, and builds the indexes of STAR and salmon."
     results:
-      - path: results/reference/star_index/genome/
-        is: The index
-    tools:
-      - {name: STAR, version: 2.7.5a, purpose: Index of the genome}
-      - {name: RSEM, version: 1.3.3, purpose: "Index of the transcripts, on request"}
+      - path: results/reference/annotation/genes.tsv
+        is: "All genes with their names, types, places and lengths"
   preprocess:
-    question: How many reads are good enough?
-    does: Joins the lanes of each sample, and trims with fastp.
+    question: "How much of the reads can be used?"
+    does: "Removes adapters and poor reads with fastp, and with Bowtie 2 the reads of each contaminant that you name, such as ribosomal RNA."
     results:
-      - path: results/preprocess/fastp/
-        is: The trimmed reads, with their quality before and after
-    tools:
-      - {name: fastp, version: 0.20.1, purpose: Trimming and filtering}
-      - {name: FastQC, purpose: Quality before and after the trimming}
-      - {name: MultiQC, version: "1.9", purpose: All reports in one page}
-  decontaminate:
-    optional: true
-    question: How many reads come from somewhere else?
-    does: Maps the reads to the genomes that you name, one after the other, and goes on with those that fit nowhere. Without such genomes, this step is left out.
-    results:
-      - path: results/decontaminate/star/
-        is: The reads that are left after each genome
-    tools:
-      - {name: STAR, version: 2.7.5a, purpose: Mapping to the genomes}
+      - path: results/preprocess/clean/
+        is: "The reads that are left"
   align:
-    question: Where in the genome do the reads come from?
-    does: Aligns to the genome and the transcriptome with STAR.
+    question: "Do the reads fit the genome, and from which strand are they?"
+    does: "Maps with STAR in two rounds, so that new splice junctions are used as well, and finds out how each library is stranded."
     results:
-      - path: results/align/star/genome/
-        is: The alignment of each sample
-    tools:
-      - {name: STAR, version: 2.7.5a, purpose: Alignment}
+      - path: results/align/bam/<sample>.bam
+        is: "The alignment of each sample, to open in a genome browser"
+      - path: results/align/strandedness/<sample>.tsv
+        is: "The type of the library, as the reads say it"
   assemble:
-    question: Are there transcripts that the annotation doesn't have?
-    does: Assembles the transcripts of each sample, and merges them over all samples.
+    question: "Which transcripts are there that nobody has described yet?"
+    does: "Assembles the transcripts of all samples with StringTie, and compares them with the annotation."
     results:
-      - path: results/assemble/stringtie/merged_STRG.gtf
-        is: Known and new transcripts of all samples
-    tools:
-      - {name: StringTie, version: 2.1.2, purpose: Assembly and merging of transcripts}
-  quantify:
-    question: How many reads does each gene have?
-    does: Counts for the known genes and for the merged transcripts. RSEM is there if you ask for it.
-    results:
-      - path: results/quantify/featurecounts/reference/<sample>_fc.txt
-        is: Reads on each known gene
+      - path: results/assemble/gffcompare/transcripts.tsv
+        is: "All transcripts, and whether each is known, a new isoform or a possible new gene"
         first: true
-      - path: results/quantify/featurecounts/stringtie/<sample>_fc.txt
-        is: The same for the merged transcripts
-      - path: results/quantify/rsem/<sample>.genes.results
-        is: Estimates of RSEM, on request
-    tools:
-      - {name: featureCounts, version: 1.6.3, purpose: Reads on each gene}
-      - {name: RSEM, version: 1.3.3, purpose: "Expression of genes and transcripts, on request"}
+      - path: results/assemble/merged/transcripts.gtf
+        is: "The same transcripts for a genome browser and other tools"
+  quantify:
+    question: "How active is each gene?"
+    does: "Counts read pairs in genes with featureCounts, and estimates transcripts with salmon and StringTie."
+    results:
+      - path: results/quantify/tables/gene_counts.tsv
+        is: "Read pairs of each gene in each sample"
+        first: true
+      - path: results/quantify/tables/salmon_gene_tpm.tsv
+        is: "Expression of each gene in transcripts per million"
+      - path: results/quantify/tables/salmon_transcript_tpm.tsv
+        is: "The same for each transcript"
+  qc:
+    question: "Is each sample good, and does it fit the others?"
+    does: "Measures reads in exons, introns and between genes, ribosomal RNA, broken RNA and duplicates, and compares the samples by their expression."
+    results:
+      - path: results/qc/samples/samples.tsv
+        is: "PASS or WARN for each sample, with the reasons"
+        first: true
+      - path: results/qc/expression/correlation.tsv
+        is: "How similar the samples are to each other"
+  differential:
+    optional: true
+    question: "Which genes differ between the groups?"
+    does: "Tests with edgeR, for any number of comparisons, and with batches or other properties in the formula."
+    results:
+      - path: results/differential/edger/genes/<comparison>.tsv
+        is: "All tested genes with their change and how sure it is"
+        first: true
+
+origin:
+  - "Version 2 is a new implementation of the earlier pipeline in this repository, with STAR, StringTie and featureCounts as before and other tools around them."
+  - "Layout, resource escalation and report code come from [MetaG](https://github.com/fischuu/Snakebite-Holoruminant-MetaG), and so does MetaG's history, which is told there. Several settings follow [nf-core/rnaseq](https://nf-co.re/rnaseq)."
+chart: "Reads are trimmed, cleaned and mapped, then transcripts are assembled, genes and transcripts are quantified and the samples are judged, and each module makes a report. The yellow steps are optional"

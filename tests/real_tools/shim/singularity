@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Stands in for Apptainer on a computer that has only Docker, so that the pipeline's real containers
+# can run under Snakemake's --use-singularity. "pull" notes the image's address in the file that
+# Snakemake expects, and "exec" runs the command in that image with Docker.
+set -euo pipefail
+case "${1:-}" in
+    --version) echo "apptainer version 1.4.0"; exit 0 ;;
+    pull)
+        shift
+        name="" url=""
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --name) name=$2; shift 2 ;;
+                docker://*) url=${1#docker://}; shift ;;
+                *) shift ;;
+            esac
+        done
+        echo "$url" > "$name"
+        exit 0 ;;
+    exec)
+        shift
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --home|--bind|-B|--pwd|--env) shift 2 ;;
+                -*) shift ;;
+                *) break ;;
+            esac
+        done
+        image=$(cat "$1")
+        shift
+        shift  # the "bash" that Snakemake names, the entrypoint below replaces it
+        # pandas loads pyarrow if it's there, and pyarrow crashes where Docker imitates an Intel processor, as on a Mac with
+        # an Apple chip. No tool here needs it, so it's hidden there
+        hide=()
+        if [ "$(uname -m)" = arm64 ]; then
+            stub="$PIPELINE/tests/real_tools/shim/no_pyarrow"
+            case "$image" in
+                *truvari*) hide=(-v "$stub:/usr/local/lib/python3.12/site-packages/pyarrow:ro") ;;
+                *deepvariant*) hide=(-v "$stub:/usr/local/lib/python3.10/dist-packages/pyarrow:ro") ;;
+                # MultiQC can't do without polars, which crashes in the same way. So a placeholder takes its place, and MultiQC
+                # itself is only tested on a computer with an Intel or AMD processor
+                *multiqc*) hide=(-v "$PIPELINE/tests/real_tools/shim/multiqc_placeholder:/usr/local/bin/multiqc:ro") ;;
+            esac
+        fi
+        # Without a network, as on many compute nodes
+        exec docker run --rm --platform linux/amd64 --entrypoint bash --network none \
+            --memory "${DOCKER_MEMORY:-7g}" ${hide[@]+"${hide[@]}"} \
+            -e PIPELINE_DEBUG="${PIPELINE_DEBUG:-0}" -e TMPDIR=/tmp \
+            -v "$PROJECT:$PROJECT" -v "$PIPELINE:$PIPELINE:ro" -w "$PWD" \
+            "$image" "$@" ;;
+esac
+echo "singularity stand-in: unsupported call: $*" >&2
+exit 1

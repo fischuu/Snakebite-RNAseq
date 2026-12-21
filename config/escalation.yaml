@@ -1,27 +1,57 @@
-reads__fastqc__run: medium
-reads__multiqc__run: small
+# The resource sets of config.yaml that each rule tries, in this order: a job that fails is started again with the next
+# set. Rules that aren't listed try small, medium and large. One set means no retry.
+helpers__fastqc: small, part_large
+helpers__samtools__faidx_fa: small, medium
+helpers__samtools__index_bam: part, part_large
 
-reference__star_index__genome: large
-reference__rsem_index__build: large
+reads__link__run: small  # Only makes links
 
-preprocess__concatenate__run: small
-preprocess__fastp__run: medium
-preprocess__fastqc__concatenated: medium
-preprocess__multiqc__concatenated: small
-preprocess__fastqc__trimmed: medium
-preprocess__multiqc__trimmed: small
+reference__genome__prepare: small, medium
+reference__annotation__prepare: small, medium
+reference__gffread__transcripts: small, medium
+reference__star__index: medium, large, highmem
+reference__salmon__index: medium, large
 
-decontaminate__star_index__build: large
-decontaminate__star__map: large
+preprocess__fastp__run: part_large, medium
+preprocess__bowtie2__build: part_large, medium, large
+preprocess__bowtie2__map: part_large, medium
+preprocess__clean__link: small  # Only makes links
 
-align__star__map: large
+align__star__map: compute, compute_large, large
+align__samtools__sort: part_large, medium
+align__samtools__stats: part, part_large
+align__strandedness__detect: small, medium
+align__coverage__run: part_large, medium
 
-assemble__stringtie__run: large
-assemble__stringtie__compose_merge: small
-assemble__stringtie__merge: large
+assemble__stringtie__run: part_large, medium
+assemble__stringtie__merge: part_large, medium
+assemble__gffcompare__run: small, medium
+assemble__gffcompare__table: small, medium
+assemble__gffread__transcripts: small, medium
 
-quantify__featurecounts__reference: large_nvme
-quantify__featurecounts__stringtie_merged: large_nvme
-quantify__rsem__calculate_expression: large
+quantify__featurecounts__genes: part, part_large
+quantify__featurecounts__assembled: part, part_large
+quantify__featurecounts__join: small, medium
+quantify__salmon__quant: part_large, compute
+quantify__salmon__import: small, medium, large
+quantify__stringtie__estimate: part_large, medium
+quantify__stringtie__join: small, medium
 
-report__workflow__render: medium
+qc__gatk__rnaseq_metrics: part, part_large
+qc__gatk__duplicates: part_large, medium
+qc__expression__compare: small, medium
+qc__samples__table: small, medium
+qc__multiqc__run: small, medium
+
+differential__edger__test: small, medium
+
+report__align: small, medium
+report__assemble: small, medium
+report__differential: small, medium
+report__preprocess: small, medium
+report__qc: small, medium
+report__quantify: small, medium
+report__reads: small, medium
+report__reference: small, medium
+
+test_error: small  # Fails on purpose

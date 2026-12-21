@@ -1,0 +1,242 @@
+---
+title: "Snakebite-RNAseq"
+subtitle: "Module report: qc"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+geometry: margin=2cm
+fontsize: 10pt
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, results = "asis")
+source(file.path(pipeline_folder, "workflow", "scripts", "R", "report_helpers.R"), local = knitr::knit_global())
+report_start("qc")
+
+table <- load_tool("the sample table", read_table_quiet(p("results", "qc", "samples", "samples.tsv"), col_types = cols(sample_id = "c")))
+metric_files <- sample_files(file.path("qc", "rnaseq_metrics"), ".rnaseq_metrics.txt")
+picard <- load_tool("Picard", map(metric_files, read_picard), list())
+expression <- function(name) load_tool(name, read_table_quiet(p("results", "qc", "expression", name), col_types = cols(sample_id = "c")))
+correlation <- expression("correlation.tsv")
+pca <- expression("pca.tsv")
+variance <- load_tool("pca_variance.tsv", read_table_quiet(p("results", "qc", "expression", "pca_variance.tsv"), col_types = "cd"))
+ics <- expression("ics.tsv")
+similar <- expression("samples.tsv")
+limits <- ctx$params$qc$samples
+# The groups of the samples, if there is a design. They only give the points their colours
+design_file <- p(ctx$config[["design-file"]] %||% "config/design.tsv")
+design <- load_tool("the design", read.delim(design_file, comment.char = "#", colClasses = "character"), data.frame())
+groups <- setdiff(names(design), "sample_id")
+group_of <- function(samples) if (length(groups) > 0 && nrow(design) > 0) coalesce(design[[groups[[1]]]][match(samples, design$sample_id)], "no group") else rep("all samples", length(samples))
+# Points for the samples on two axes, with their names if there is room
+scatter <- function(data, x, y, labels) {
+  data$group <- group_of(data$sample_id)
+  ggplot(data, aes(.data[[x]], .data[[y]], colour = group)) +
+    geom_hline(yintercept = 0, colour = "grey85") +
+    geom_vline(xintercept = 0, colour = "grey85") +
+    geom_point(size = 1.8) +
+    (if (nrow(data) <= 40) geom_text(aes(label = sample_id), size = 2.2, vjust = -0.8, show.legend = FALSE)) +
+    scale_colour_manual(values = category_colours(sort(unique(data$group))), name = if (length(groups) > 0) groups[[1]] else NULL) +
+    scale_x_continuous(expand = expansion(mult = 0.12)) +
+    scale_y_continuous(expand = expansion(mult = 0.12)) +
+    labs(x = labels[[1]], y = labels[[2]]) +
+    theme_report() +
+    theme(legend.position = if (n_distinct(data$group) > 1) "bottom" else "none")
+}
+```
+
+```{r brief}
+section("Results in brief", {
+  if (nrow(table) == 0) {
+    no_output("the sample table", "results/qc/samples/")
+  } else {
+    bad <- filter(table, verdict != "PASS")
+    para(
+      "**", fmt_int(nrow(table) - nrow(bad)), " of ", plural(nrow(table), "sample"), "** are within all limits. The samples have between ", fmt_int(min(table$mapped_pairs)),
+      " and ", fmt_int(max(table$mapped_pairs)), " mapped read pairs, and ", fmt_pct(mean(table$exonic_pct, na.rm = TRUE)), " of their bases are in exons on average."
+    )
+    if (nrow(bad) > 0) {
+      bullets(paste0("**", bad$sample_id, "**: ", bad$reasons))
+      para(
+        "No sample is removed because of this. To leave one out of a test, delete its line in `config/design.tsv`. The limits are `qc: samples` in `config/params.yaml`. They suit poly(A) RNA of a mammal, ",
+        "so a limit that all samples miss is often the wrong limit."
+      )
+    }
+    para("`results/qc/multiqc/multiqc_report.html` has the numbers of all tools on one page.")
+  }
+})
+```
+
+```{r samples}
+section("All samples", {
+  if (nrow(table) > 0) {
+    show_table(
+      table %>% transmute(
+        Sample = sample_id, `Clean pairs` = fmt_int(clean_pairs), Mapped = fmt_pct(mapped_pct), Library = library_type, Exonic = fmt_pct(exonic_pct), Intergenic = fmt_pct(intergenic_pct),
+        rRNA = fmt_pct(rrna_pct), Duplicates = fmt_pct(duplicates_pct), `3'/5'` = fmt_num(bias, 2), `On genes` = fmt_pct(counted_pct), Genes = fmt_int(genes), Verdict = verdict
+      ),
+      "The main numbers of each sample. Mapped is the share with one place in the genome. 3'/5' says how much more the ends of the transcripts are covered than their starts. Genes have 10 read pairs or more",
+      "samples",
+      export = table,
+      max_rows = 60
+    )
+  }
+})
+```
+
+```{r regions}
+section("Where the reads are", {
+  if (length(picard) == 0) {
+    no_output("Picard", "results/qc/rnaseq_metrics/")
+  } else {
+    kinds <- c(PCT_CODING_BASES = "Coding", PCT_UTR_BASES = "Untranslated", PCT_RIBOSOMAL_BASES = "Ribosomal", PCT_INTRONIC_BASES = "Introns", PCT_INTERGENIC_BASES = "Between genes")
+    regions <- map_dfr(names(picard), function(sample) {
+      m <- picard[[sample]]$metrics
+      tibble(sample = sample, kind = unname(kinds), share = 100 * map_dbl(names(kinds), ~ as.numeric(m[[.x]] %||% NA)))
+    })
+    write_tsv(regions, file.path(ctx$tables, "regions.tsv"))
+    show_figure(
+      ggplot(filter(regions, !is.na(share)), aes(share, sample_factor(sample), fill = factor(kind, levels = rev(kinds)))) +
+        geom_col() +
+        scale_fill_manual(values = setNames(PALETTE[c(1, 5, 6, 2, 8)], kinds), name = NULL, guide = guide_legend(reverse = TRUE)) +
+        labs(x = "Mapped bases (%)", y = NULL) +
+        theme_report() +
+        library_axis(length(picard)),
+      "regions",
+      "Parts of the genome that the mapped bases are in. Many reads in introns are usual for total RNA, which has RNA that isn't spliced yet. Many between the genes point to DNA in the sample.",
+      height = rows_height(length(picard))
+    )
+    coverage <- map_dfr(names(picard), function(sample) {
+      h <- picard[[sample]]$histogram
+      if (nrow(h) == 0) return(NULL)
+      tibble(sample = sample, position = h[[1]], coverage = h[[2]])
+    })
+    if (nrow(coverage) > 0) {
+      write_tsv(coverage, file.path(ctx$tables, "coverage_along_transcripts.tsv"))
+      coverage <- mutate(coverage, kind = ifelse(sample %in% table$sample_id[table$bias > (limits$max_bias %||% 2)], "Beyond max_bias", "Within the limit"))
+      show_figure(
+        ggplot(coverage, aes(position, coverage, group = sample, colour = kind)) +
+          geom_line(alpha = 0.7, linewidth = 0.4) +
+          scale_colour_manual(values = c(`Within the limit` = PALETTE[[1]], `Beyond max_bias` = PALETTE[[6]]), name = NULL) +
+          labs(x = "Position in the transcript, from 5' to 3' (%)", y = "Coverage (mean = 1)") +
+          theme_report(),
+        "coverage_along_transcripts",
+        "Coverage along the 1,000 most expressed transcripts, one line per sample. A line that rises to the right comes from broken RNA if the library was made with poly(A) selection, as only the pieces with the tail are left.",
+        height = 2.8
+      )
+    }
+  }
+})
+```
+
+```{r duplicates}
+section("Duplicates", {
+  if (nrow(table) == 0 || all(is.na(table$duplicates_pct))) {
+    no_output("Picard's MarkDuplicates", "results/qc/duplicates/")
+  } else {
+    para("Strongly expressed genes give many equal fragments without any copying, so duplicates are **not** removed from RNA. A sample with many more than the others at a similar number of reads had little RNA, or too many cycles of PCR.")
+    show_figure(
+      ggplot(table, aes(mapped_pairs / 1e6, duplicates_pct, colour = verdict)) +
+        geom_hline(yintercept = limits$max_duplicates %||% 60, linetype = "dashed", colour = "grey40") +
+        geom_point(size = 1.8) +
+        (if (nrow(table) <= 40) geom_text(aes(label = sample_id), size = 2.2, vjust = -0.8, show.legend = FALSE)) +
+        scale_colour_manual(values = c(PASS = PALETTE[[1]], WARN = PALETTE[[6]]), name = NULL) +
+        scale_x_continuous(expand = expansion(mult = 0.12)) +
+        expand_limits(y = 0) +
+        labs(x = "Mapped read pairs (million)", y = "Duplicates (%)") +
+        theme_report(),
+      "duplicates",
+      "Duplicates and mapped read pairs of each sample. The dashed line is the limit max_duplicates.",
+      height = 3
+    )
+  }
+})
+```
+
+```{r similarity}
+section("How similar the samples are", {
+  if (nrow(correlation) < 3) {
+    para("Less than three samples can't be compared.")
+  } else {
+    matrix <- as.matrix(correlation[-1])
+    rownames(matrix) <- correlation$sample_id
+    order <- cluster_order(matrix)
+    long <- as_tibble(matrix, rownames = "sample") %>% pivot_longer(-sample, names_to = "other", values_to = "correlation")
+    side <- min(6.5, max(3.2, 1.8 + 0.17 * nrow(matrix)))
+    show_figure(
+      ggplot(long, aes(factor(other, levels = order), factor(sample, levels = rev(order)), fill = correlation)) +
+        geom_tile() +
+        scale_fill_gradient(low = "grey97", high = PALETTE[[1]], name = "Correlation") +
+        labs(x = NULL, y = NULL) +
+        theme_report() +
+        theme(axis.text.x = if (nrow(matrix) > 60) element_blank() else element_text(angle = 90, vjust = 0.5, hjust = 1), legend.key.width = unit(0.9, "cm")) +
+        library_axis(nrow(matrix)),
+      "correlation",
+      "Spearman correlation of the expression between all samples, with similar samples next to each other. Samples of one group should be in one block.",
+      width = side, height = side
+    )
+    odd <- filter(similar, outlier == "yes")
+    para(if (nrow(odd) > 0) {
+      paste0("**Unlike the others:** ", paste0("`", odd$sample_id, "` (median correlation ", fmt_num(odd$median_correlation, 3), ")", collapse = ", "), ".")
+    } else if (nrow(similar) < 6) {
+      "With less than 6 samples, no sample is called an outlier."
+    } else {
+      "No sample has a clearly lower median correlation than the others."
+    })
+  }
+})
+```
+
+```{r pca}
+section("Principal components", {
+  if (nrow(pca) < 3 || !"PC2" %in% names(pca)) {
+    para("Less than three samples can't be compared.")
+  } else {
+    share <- setNames(variance$variance_pct, variance$component)
+    label <- function(name) paste0(name, " (", fmt_pct(share[[name]]), " of the variance)")
+    para("From the ", ctx$params$qc$expression$genes, " genes with the largest differences between the samples, as log2 of the counts per million, normalised with TMM.",
+         if (length(groups) > 0 && nrow(design) > 0) paste0(" The colours are the column `", groups[[1]], "` of `config/design.tsv`."))
+    show_figure(scatter(pca, "PC1", "PC2", c(label("PC1"), label("PC2"))), "pca",
+                "First two principal components. If the samples separate by the day of the extraction or the lane and not by the question of the study, put that into the formula of the test.", height = 3.8)
+    if ("PC3" %in% names(pca)) {
+      show_figure(scatter(pca, "PC1", "PC3", c(label("PC1"), label("PC3"))), "pca_3", "First and third principal component.", height = 3.4)
+    }
+  }
+})
+```
+
+```{r ics}
+section("Independent components", {
+  if (nrow(ics) == 0) {
+    para("There are no independent components. They need 6 samples or more, and `ics_components` of 2 or more in `config/params.yaml`.")
+  } else {
+    para(
+      "Principal components look for the largest variance. Invariant coordinate selection compares the covariance with the fourth moments instead, and its first axis is the one on which a few samples are ",
+      "furthest from all others. So a sample that is at the edge here, and not in the figure above, is worth a look."
+    )
+    last <- tail(names(ics), 1)
+    show_figure(scatter(ics, "IC1", last, c("First component (most unusual samples)", "Last component (groups of similar size)")), "ics",
+                paste0("First and last of ", ncol(ics) - 1, " independent components of the first principal components."), height = 3.6)
+    write_tsv(ics, file.path(ctx$tables, "ics.tsv"))
+  }
+})
+```
+
+```{r methods}
+section("Methods text", {
+  para("You can use or adapt this text for a paper. It describes what the rules of this module did.")
+  para(
+    "> The distribution of the reads over genes and the coverage along the transcripts were assessed with Picard's CollectRnaSeqMetrics, and duplicates with its MarkDuplicates, both from ", tv("GATK"),
+    ". Counts were normalised with the TMM method of ", tv("edgeR"), ", and samples were compared by principal components and invariant coordinate selection (covariance and fourth moments) of the ",
+    ctx$params$qc$expression$genes, " most variable genes. All results were collected with ", tv("MultiQC"), "."
+  )
+})
+```
+
+```{r end}
+report_end(c(
+  samples = "The main numbers of all samples and the verdicts",
+  rnaseq_metrics = "Picard's numbers on the reads in genes",
+  duplicates = "Picard's numbers on duplicates",
+  expression = "Comparison of the samples by their expression",
+  multiqc = "The numbers of all tools on one page"
+))
+```

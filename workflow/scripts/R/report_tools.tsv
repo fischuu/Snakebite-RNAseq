@@ -1,0 +1,32 @@
+module	tool	image_key	version_name	purpose	citation
+all	Snakemake		snakemake	Workflow management	Mölder F, et al. (2021). Sustainable data analysis with Snakemake. F1000Research. https://doi.org/10.12688/f1000research.29032.2
+all	R	report	R	Making this report	
+reads	FastQC	fastqc	fastqc	Quality control of the raw reads	Andrews S. FastQC: a quality control tool for high throughput sequence data. https://www.bioinformatics.babraham.ac.uk/projects/fastqc/
+reference	STAR	star	star	Index of the genome with its splice junctions	Dobin A, et al. (2013). STAR: ultrafast universal RNA-seq aligner. Bioinformatics 29:15-21. https://doi.org/10.1093/bioinformatics/bts635
+reference	gffread	gffread	gffread	Sequences of the annotated transcripts	Pertea G, Pertea M (2020). GFF Utilities: GffRead and GffCompare. F1000Research 9:304. https://doi.org/10.12688/f1000research.23297.2
+reference	salmon	salmon	salmon	Index of the transcripts	Patro R, et al. (2017). Salmon provides fast and bias-aware quantification of transcript expression. Nature Methods 14:417-419. https://doi.org/10.1038/nmeth.4197
+reference	SAMtools	samtools	samtools	Index of the genome file	Danecek P, et al. (2021). Twelve years of SAMtools and BCFtools. GigaScience 10:giab008. https://doi.org/10.1093/gigascience/giab008
+reference	Python	python	python	Check of the annotation, tables of its genes	
+preprocess	fastp	fastp	fastp	Adapter trimming and filtering of reads	Chen S, et al. (2018). fastp: an ultra-fast all-in-one FASTQ preprocessor. Bioinformatics 34:i884-i890. https://doi.org/10.1093/bioinformatics/bty560
+preprocess	Bowtie2	bowtie2	bowtie2	Mapping to the contaminants	Langmead B, Salzberg SL (2012). Fast gapped-read alignment with Bowtie 2. Nature Methods. https://doi.org/10.1038/nmeth.1923
+preprocess	FastQC	fastqc	fastqc	Quality control of the clean reads	Andrews S. FastQC: a quality control tool for high throughput sequence data. https://www.bioinformatics.babraham.ac.uk/projects/fastqc/
+align	STAR	star	star	Mapping of the reads	Dobin A, et al. (2013). STAR: ultrafast universal RNA-seq aligner. Bioinformatics 29:15-21. https://doi.org/10.1093/bioinformatics/bts635
+align	SAMtools	samtools	samtools	Sorting and statistics	Danecek P, et al. (2021). Twelve years of SAMtools and BCFtools. GigaScience 10:giab008. https://doi.org/10.1093/gigascience/giab008
+align	Python	python	python	Type of the libraries	
+assemble	StringTie	stringtie	stringtie	Assembly of transcripts	Kovaka S, et al. (2019). Transcriptome assembly from long-read RNA-seq alignments with StringTie2. Genome Biology 20:278. https://doi.org/10.1186/s13059-019-1910-1
+assemble	gffcompare	gffcompare	gffcompare	Comparison with the annotation	Pertea G, Pertea M (2020). GFF Utilities: GffRead and GffCompare. F1000Research 9:304. https://doi.org/10.12688/f1000research.23297.2
+assemble	gffread	gffread	gffread	Sequences of the transcripts	Pertea G, Pertea M (2020). GFF Utilities: GffRead and GffCompare. F1000Research 9:304. https://doi.org/10.12688/f1000research.23297.2
+assemble	Python	python	python	Tables of the transcripts and genes	
+quantify	featureCounts	subread	subread	Counts of the genes, part of Subread	Liao Y, Smyth GK, Shi W (2014). featureCounts: an efficient general purpose program for assigning sequence reads to genomic features. Bioinformatics 30:923-930. https://doi.org/10.1093/bioinformatics/btt656
+quantify	salmon	salmon	salmon	Expression of the annotated transcripts	Patro R, et al. (2017). Salmon provides fast and bias-aware quantification of transcript expression. Nature Methods 14:417-419. https://doi.org/10.1038/nmeth.4197
+quantify	tximport	tximport	tximport	From transcripts to genes	Soneson C, Love MI, Robinson MD (2015). Differential analyses for RNA-seq: transcript-level estimates improve gene-level inferences. F1000Research 4:1521. https://doi.org/10.12688/f1000research.7563.2
+quantify	StringTie	stringtie	stringtie	Expression of the assembled transcripts	Kovaka S, et al. (2019). Transcriptome assembly from long-read RNA-seq alignments with StringTie2. Genome Biology 20:278. https://doi.org/10.1186/s13059-019-1910-1
+quantify	Python	python	python	Joining the samples	
+qc	GATK	gatk	gatk4	Reads in genes and duplicates, with its tools of Picard	McKenna A, et al. (2010). The Genome Analysis Toolkit: a MapReduce framework for analyzing next-generation DNA sequencing data. Genome Research 20:1297-1303. https://doi.org/10.1101/gr.107524.110
+qc	edgeR	edger	edger	Normalisation of the counts	Robinson MD, McCarthy DJ, Smyth GK (2010). edgeR: a Bioconductor package for differential expression analysis of digital gene expression data. Bioinformatics 26:139-140. https://doi.org/10.1093/bioinformatics/btp616
+qc	TMM	edger	edger	The method for the normalisation, as in edgeR	Robinson MD, Oshlack A (2010). A scaling normalization method for differential expression analysis of RNA-seq data. Genome Biology 11:R25. https://doi.org/10.1186/gb-2010-11-3-r25
+qc	ICS	edger	edger	The method for the independent components, calculated with R	Tyler DE, Critchley F, Dümbgen L, Oja H (2009). Invariant co-ordinate selection. Journal of the Royal Statistical Society B 71:549-592. https://doi.org/10.1111/j.1467-9868.2009.00706.x
+qc	MultiQC	multiqc	multiqc	Summary of all quality reports	Ewels P, et al. (2016). MultiQC: summarize analysis results for multiple tools and samples in a single report. Bioinformatics 32:3047-3048. https://doi.org/10.1093/bioinformatics/btw354
+qc	Python	python	python	The table of all samples	
+differential	edgeR	edger	edger	Tests for differences between groups	Robinson MD, McCarthy DJ, Smyth GK (2010). edgeR: a Bioconductor package for differential expression analysis of digital gene expression data. Bioinformatics 26:139-140. https://doi.org/10.1093/bioinformatics/btp616
+differential	TMM	edger	edger	The method for the normalisation, as in edgeR	Robinson MD, Oshlack A (2010). A scaling normalization method for differential expression analysis of RNA-seq data. Genome Biology 11:R25. https://doi.org/10.1186/gb-2010-11-3-r25

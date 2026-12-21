@@ -1,20 +1,17 @@
 #################################
 ##
-## File configuration
+## File configuration configuration
 
-pipeline_folder: "/users/fischerd/git/Snakebite-RNAseq/"
+pipeline_folder: "/users/username/git/Snakebite-RNAseq/"
 
 features-file: "config/features.yaml"
 params-file: "config/params.yaml"
 docker-file: "config/.docker.yml"
 sample-file: "config/samples.tsv"
-sampleinfo-file: "config/samples.tsv"   # kept as a separate key so the report script can be pointed at a different table if needed
+design-file: "config/design.tsv"
+escalation-file: "config/escalation.yaml"
 
-# No rule of this pipeline reads these three settings at the moment.
-# Roihu has its local disk in $TMPDIR in every job. $LOCAL_SCRATCH exists only when it is reserved on a hugemem node
-tmp_storage: "$TMPDIR"
-nvme_storage: "$TMPDIR"
-shm_storage: "/dev/shm"      # If shm is not available, set to a fast disc (same as nvme_storage), if that is not available, point it to a regular disc (like tmp_storage)
+result_checksums: "True"  # If "True", each job computes the md5 of its results at its end, and results/<module>/<tool>.md5 lists them. See docs/04-Usage.md
 
 #################################
 ##
@@ -37,6 +34,36 @@ resource_sets:
     runtime: 300
     mem_mb: 16000
     cpus: 1
+    partition: "small"
+    nvme: ""
+
+  # One sample for a tool that uses few cores. Memory sets the price on Roihu, so these sets have little of it
+  part:
+    runtime: 1440
+    mem_mb: 16000
+    cpus: 2
+    partition: "small"
+    nvme: ""
+
+  part_large:
+    runtime: 4000
+    mem_mb: 64000
+    cpus: 8
+    partition: "small"
+    nvme: ""
+
+  # One sample for tools that use many cores well: STAR and salmon. The index of a mammal takes about 32 GB
+  compute:
+    runtime: 2880
+    mem_mb: 64000
+    cpus: 32
+    partition: "small"
+    nvme: ""
+
+  compute_large:
+    runtime: 4000
+    mem_mb: 192000
+    cpus: 64
     partition: "small"
     nvme: ""
 
@@ -90,8 +117,8 @@ resource_sets:
     partition: "longrun"
     nvme: ""
 
-  # A whole node of the partition medium, which always costs the whole node, so 288 billing units per hour.
-  # No rule of this pipeline uses it by default.
+  # A whole node. A node of medium has 384 cores and always costs the whole node, which is 288 billing units per hour. No
+  # rule uses it by default
   full_node:
     runtime: 2160
     mem_mb: 740000

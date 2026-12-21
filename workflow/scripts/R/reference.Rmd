@@ -1,0 +1,114 @@
+---
+title: "Snakebite-RNAseq"
+subtitle: "Module report: reference"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+geometry: margin=2cm
+fontsize: 10pt
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, results = "asis")
+source(file.path(pipeline_folder, "workflow", "scripts", "R", "report_helpers.R"), local = knitr::knit_global())
+report_start("reference")
+
+summary <- load_tool("the check of the annotation", read_key_values(p("results", "reference", "annotation", "summary.tsv")), character(0))
+genes <- load_tool("the table of genes", read_table_quiet(p("results", "reference", "annotation", "genes.tsv"), col_types = cols(.default = "c", length = "d", transcripts = "d", start = "d", end = "d"), quote = ""))
+transcripts <- load_tool("the table of transcripts", read_table_quiet(p("results", "reference", "annotation", "transcripts.tsv"), col_types = cols(.default = "c", length = "d", exons = "d"), quote = ""))
+```
+
+```{r brief}
+section("Results in brief", {
+  if (length(summary) == 0 || nrow(genes) == 0) {
+    no_output("the check of the annotation", "results/reference/annotation/")
+  } else {
+    para(
+      "The genome `", ctx$features$genome, "` has **", fmt_bp(as.numeric(summary[["bases"]])), "** in ",
+      plural(as.numeric(summary[["sequences"]]), "sequence"), ". The annotation `", ctx$features$annotation, "` has **",
+      plural(nrow(genes), "gene"), "** with ", plural(nrow(transcripts), "transcript"), ", and ", fmt_pct(100 * mean(genes$transcripts > 1)),
+      " of the genes have more than one."
+    )
+    log <- p("results", "reference", "annotation", "annotation.log")
+    found <- if (file.exists(log)) sub("^WARNING:? *", "", grep("^WARNING", readLines(log, warn = FALSE), value = TRUE)) else character(0)
+    ribosomal <- sum(grepl("rRNA", genes$gene_biotype))
+    bullets(c(
+      if (length(found) > 0) paste0("**Warning:** ", found) else "The genome and the annotation name the chromosomes in the same way.",
+      if (ribosomal == 0) {
+        "**The annotation has no gene for ribosomal RNA**, so the qc report can't say how much of it is in the samples."
+      } else {
+        paste0("The annotation has ", plural(ribosomal, "gene"), " for ribosomal RNA. The qc report counts the reads in them.")
+      },
+      if (mean(genes$gene_biotype %in% c("", "unknown", NA)) > 0.5) {
+        "**Most genes have no biotype**, so the quantify report can't show which kinds of genes the reads come from. Annotations of Ensembl have it."
+      }
+    ))
+  }
+})
+```
+
+```{r genes}
+section("Genes and transcripts", {
+  if (nrow(genes) > 0) {
+    kinds <- genes %>%
+      group_by(gene_biotype) %>%
+      summarise(genes = n(), transcripts = sum(transcripts), median_length = median(length), .groups = "drop") %>%
+      arrange(desc(genes))
+    show_table(
+      kinds %>% transmute(Biotype = coalesce(gene_biotype, "-"), Genes = fmt_int(genes), Transcripts = fmt_int(transcripts), `Median length` = fmt_bp(median_length)),
+      "Genes of the annotation by biotype. The length counts all bases that are in an exon of the gene",
+      "biotypes",
+      export = kinds,
+      max_rows = 20
+    )
+    show_figure(
+      ggplot(filter(transcripts, length > 0), aes(length)) +
+        geom_histogram(bins = 60, fill = PALETTE[[1]]) +
+        scale_x_log10(labels = function(x) formatC(x, format = "d", big.mark = ",")) +
+        labs(x = "Length of the transcript without introns (bp)", y = "Transcripts") +
+        theme_report(),
+      "transcript_lengths",
+      "Lengths of the annotated transcripts.",
+      height = 2.6
+    )
+  }
+})
+```
+
+```{r files}
+section("The indexes", {
+  salmon <- ctx$params$reference$salmon
+  star <- ctx$params$reference$star
+  log <- p("results", "reference", "star", "index.log")
+  sizes <- if (file.exists(log)) grep("^genomeSAindexNbases", readLines(log, warn = FALSE), value = TRUE) else character(0)
+  bullets(c(
+    paste0("**STAR** knows the splice junctions of the annotation, with ", star$overhang, " bases on each side.",
+           if (length(sizes) > 0) paste0(" Its sizes were calculated from the genome: ", sizes[[1]], ".")),
+    if (is_true(salmon$decoys)) {
+      "**salmon** has the transcripts, and the genome as a decoy. A read that fits the genome better than any transcript isn't counted for a transcript."
+    } else {
+      "**salmon** has only the transcripts. Reads from introns can then count for a transcript that they resemble. `reference: salmon: decoys` in `config/params.yaml` changes it."
+    }
+  ))
+})
+```
+
+```{r methods}
+section("Methods text", {
+  para("You can use or adapt this text for a paper. It describes what the rules of this module did.")
+  para(
+    "> Reads were mapped against [add the name, the release and the accession of the genome here] with the annotation [add its source and ",
+    "release here]. The genome was indexed with ", tv("STAR"), " and an overhang of ", ctx$params$reference$star$overhang, " bases. Sequences of the transcripts ",
+    "were extracted with ", tv("gffread"), " and indexed with ", tv("salmon"),
+    if (is_true(ctx$params$reference$salmon$decoys)) ", with the whole genome as decoy", "."
+  )
+})
+```
+
+```{r end}
+report_end(c(
+  genome = "The genome, unpacked, and its index",
+  annotation = "The annotation, and tables of its genes and transcripts",
+  gffread = "The sequences of the annotated transcripts",
+  star = "The index of STAR",
+  salmon = "The index of salmon"
+))
+```

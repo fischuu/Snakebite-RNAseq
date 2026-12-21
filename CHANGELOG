@@ -1,8 +1,68 @@
-################################################################################
-#####                                                                      #####
-#####                         CHANGELOG                                    #####
-#####                                                                      #####
-################################################################################
+# CHANGELOG
+##############
+
+Version 2.0.*:
+-----------
+1: The pipeline is new, in the shared layout of the Snakebite pipelines (Snakebite-Holoruminant-MetaG 0.7.0) and with
+    the tools that are best practice in 2026. The results differ from those of version 1.0, so don't mix both in one study, and make a
+    new project folder: the configuration, the folders of the results and the names of the rules have all changed.
+
+    What you have to do with a project of version 1.0:
+      - config/samples.tsv: read1 is forward_filename and read2 is reverse_filename now. The columns forward_adapter and
+        reverse_adapter are new, and can stay empty.
+      - config/features.yaml: genome: and annotation: aren't under references: any more. decontamination: is as before, but empty in
+        the new file. Copy your entries, and shorten their names, as they become names of folders.
+      - config/params.yaml: start from the new file. strandtype is gone, as the pipeline finds it out. mode: "meta" is now
+        introns: "False" under align: star:.
+      - config/design.tsv is new, with the groups of the samples. Without groups, it stays as it is.
+
+    What gives other numbers:
+      - Each library is mapped with its own read group, and the mapping is done twice (two-pass), with the settings that the
+        developers of STAR and salmon suggest. Reads that fit up to 20 places are mapped, and not only up to 10.
+      - How the libraries are stranded comes from the reads of each sample. Before, "1" (forward) was set for all of them, and nothing
+        compared it with the data. Most stranded kits are reverse. With the wrong setting, nearly all reads on genes are lost, so look
+        at your old results: an assigned share of some percent is the sign.
+      - featureCounts counts pairs, needs both reads of a pair, and leaves out pairs on two chromosomes. It counts the assembled genes by
+        their exons. Before, it counted by transcript, where a read that fits several transcripts of a gene counts for none.
+      - Bowtie 2 finds the reads of contaminants, and no longer STAR. A read that fits many places often counts as unmapped for STAR, and
+        ribosomal RNA fits hundreds of sequences in a database such as SILVA, so much of it stayed in. With simulated reads and
+        2,000 similar sequences, Bowtie 2 found all pairs of ribosomal RNA. STAR found a third of them, or all with settings that
+        made it several times slower. A pair is removed if one of its reads fits. The U in such a database is read as T now.
+      - fastp gets the adapters of the kit from the sample sheet. The joint set of assembled transcripts takes those from 1 TPM, and not
+        only from 2.
+
+    New: salmon for transcripts, with tximport for genes. A comparison of the assembled transcripts with the annotation (gffcompare).
+    Metrics for RNA and duplicates (Picard in GATK). A table with a verdict for each sample. Tests for differences between groups
+    (edgeR, optional). A check of the genome against its genes. A PDF for each module instead of one HTML report. Checksums of the
+    results. Tests for every function, and simulated data whose answers are known.
+
+    Left out: RSEM, which had its last release in 2020 and whose job salmon does. Joining the FASTQ files of a sample, as STAR and salmon
+    take several files. From the report: t-SNE, kernel PCA and LLE, whose settings need far more samples than most projects have. The
+    clustering, the PCA and the independent components (ICS) are in the report of the module qc.
+
+    The old rules and what does their work now:
+      reads__fastqc__run                     reads__link__run, helpers__fastqc
+      reads__multiqc__run                    qc__multiqc__run
+      reference__star_index__genome          reference__genome__prepare, reference__annotation__prepare, reference__star__index
+      reference__rsem_index__build           reference__gffread__transcripts, reference__salmon__index
+      preprocess__concatenate__run           (not needed)
+      preprocess__fastp__run                 preprocess__fastp__run, for each library
+      preprocess__fastqc__concatenated       (not needed)
+      preprocess__fastqc__trimmed            helpers__fastqc, for the clean reads
+      preprocess__multiqc__concatenated, preprocess__multiqc__trimmed
+                                             qc__multiqc__run
+      decontaminate__star_index__build       preprocess__bowtie2__build
+      decontaminate__star__map               preprocess__bowtie2__map, preprocess__clean__link
+      align__star__map                       align__star__map, align__samtools__sort, align__strandedness__detect
+      (the bedGraph files of STAR)           align__coverage__run, with the target align_extra
+      assemble__stringtie__run               assemble__stringtie__run
+      assemble__stringtie__compose_merge     (not needed)
+      assemble__stringtie__merge             assemble__stringtie__merge
+      quantify__featurecounts__reference     quantify__featurecounts__genes, quantify__featurecounts__join
+      quantify__featurecounts__stringtie_merged
+                                             quantify__featurecounts__assembled, quantify__stringtie__estimate
+      quantify__rsem__calculate_expression   quantify__salmon__quant, quantify__salmon__import
+      report__workflow__render               report__<module>
 
 Version 1.0.*:
 --------------------------------------------------------------------------------
@@ -78,34 +138,35 @@ Version 1.0.*:
    samplesheet columns, the contamination-refs config line) were updated to match the new
    results/ layout and samples.tsv schema.
 
-#### Previously listed here under "PLANNED UPDATES FOR FUTURE VERSIONS", now fixed above:
-* rule build_contamination_indices / decontaminate__star_index__build:
+   Previously listed here as planned, and fixed with this version:
+   * rule build_contamination_indices / decontaminate__star_index__build:
     - Output file used to be created as soon as one index was created, rather than only once
       every reference's index had actually finished. Fixed by the per-reference rule split.
 
-0.3.*: UPDATES
+Version 0.3.*:
 --------------------------------------------------------------------------------
 1: Create now a RESULTS folder and write the fc_counts.tsv object into it from the final report.
 
-0.2 : Release Version
+Version 0.2.*:
 --------------------------------------------------------------------------------
+0: Release version
 
-0.1.*: UPDATES
+Version 0.1.*:
 --------------------------------------------------------------------------------
-* 17: Added the {wildcards.samples}_Aligned.out.bam output to the rule rule star_map_reads
-* 16: STAR aligned reports now also unsorted SAM files for metatranscriptomics
-* 15: Config options better explained
-* 14: Output file dependencied from STAR alignments for metatranscriptomics further adjusted
-* 13: Adjusted the output files from STAR alignments for metatranscriptomics
-* 12: Added the 'mode' option to account for metagenomic studies
-* 11: Option limitGenomeGenerateRAM added to the STAR genome builder
-* 10: Added the genomeChrBinNbits option to STAR, to account for larger genomes
-* 9: Bugfix, -t option in rule featureCounts_quantify_merged
-* 8: Added to STAR index the parameter genomeSAindexNbases
-* 7: FeatureCounts merged attribute types fixed
-* 6: Bugfix, filenames
-* 5: Attribute type and feature type added for featureCounts
-* 4: Decontamination works now properly
-* 3: Contamination statistics added to the final report
-* 2: Added the decontamination step
-* 1: Inital submission
+17: Added the {wildcards.samples}_Aligned.out.bam output to the rule rule star_map_reads
+16: STAR aligned reports now also unsorted SAM files for metatranscriptomics
+15: Config options better explained
+14: Output file dependencied from STAR alignments for metatranscriptomics further adjusted
+13: Adjusted the output files from STAR alignments for metatranscriptomics
+12: Added the 'mode' option to account for metagenomic studies
+11: Option limitGenomeGenerateRAM added to the STAR genome builder
+10: Added the genomeChrBinNbits option to STAR, to account for larger genomes
+9: Bugfix, -t option in rule featureCounts_quantify_merged
+8: Added to STAR index the parameter genomeSAindexNbases
+7: FeatureCounts merged attribute types fixed
+6: Bugfix, filenames
+5: Attribute type and feature type added for featureCounts
+4: Decontamination works now properly
+3: Contamination statistics added to the final report
+2: Added the decontamination step
+1: Inital submission

@@ -1,11 +1,16 @@
-include: "star_index.smk"
-include: "rsem_index.smk"
+include: "genome.smk"
+include: "annotation.smk"
+include: "gffread.smk"
+include: "star.smk"
+include: "salmon.smk"
+
 
 rule reference:
-    """Build the STAR genome index used by the pipeline
-
-    RSEM's index (reference__rsem_index__build) is kept available but is not part of the
-    default target - build it on demand if you need quantify__rsem__calculate_expression.
-    """
+    """Check the genome and its genes, and build the indexes of STAR and salmon"""
     input:
-        rules.reference__star_index__genome.output,
+        rules.reference__genome.input,
+        rules.reference__annotation.input,
+        rules.reference__gffread.input,
+        rules.reference__star.input,
+        rules.reference__salmon.input,
+        PIPELINE_REPORT / "reference.pdf",

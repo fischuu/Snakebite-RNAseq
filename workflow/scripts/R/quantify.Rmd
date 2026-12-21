@@ -1,0 +1,233 @@
+---
+title: "Snakebite-RNAseq"
+subtitle: "Module report: quantify"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+geometry: margin=2cm
+fontsize: 10pt
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE, results = "asis")
+source(file.path(pipeline_folder, "workflow", "scripts", "R", "report_helpers.R"), local = knitr::knit_global())
+report_start("quantify")
+
+reference <- load_tool("featureCounts", read_count_table(p("results", "quantify", "tables", "gene_counts.tsv")), list(counts = matrix(0, 0, 0), genes = tibble()))
+salmon <- load_tool("salmon's table", read_count_table(p("results", "quantify", "tables", "salmon_gene_counts.tsv")), list(counts = matrix(0, 0, 0), genes = tibble()))
+read_summaries <- function(tool) {
+  files <- sample_files(file.path("quantify", tool), ".tsv.summary")
+  map_dfr(names(files), function(sample) {
+    values <- read_key_values(files[[sample]])[-1]
+    tibble(sample = sample, status = names(values), pairs = as.numeric(values))
+  })
+}
+summary <- load_tool("featureCounts", read_summaries("featurecounts"))
+assembled <- load_tool("featureCounts with the assembled transcripts", read_summaries("featurecounts_assembled"))
+salmon_files <- sample_files(file.path("quantify", "salmon"), file.path("", "aux_info", "meta_info.json"))
+salmon_numbers <- load_tool("salmon", map_dfr(names(salmon_files), function(sample) {
+  j <- jsonlite::fromJSON(salmon_files[[sample]])
+  tibble(sample = sample, pairs = j$num_processed, mapped = j$num_mapped, mapped_pct = j$percent_mapped, decoys = j$num_decoy_fragments %||% NA_real_, fragment_length = j$frag_length_mean %||% NA_real_)
+}))
+LEAST <- 10
+SHARES <- seq(0.05, 1, by = 0.05)
+```
+
+```{r brief}
+section("Results in brief", {
+  if (length(reference$counts) == 0) {
+    no_output("featureCounts", "results/quantify/")
+  } else {
+    found <- colSums(reference$counts >= LEAST)
+    para(
+      "featureCounts counted between ", fmt_int(min(colSums(reference$counts))), " and ", fmt_int(max(colSums(reference$counts))), " read pairs per sample for **",
+      plural(nrow(reference$counts), "gene"), "**. Each sample has between ", fmt_int(min(found)), " and ", fmt_int(max(found)), " genes with ", LEAST, " pairs or more, and ",
+      fmt_int(100 * mean(rowSums(reference$counts) == 0)), "% of all genes have no pair in any sample."
+    )
+    bullets(c(
+      "`results/quantify/tables/gene_counts.tsv` has the **counts for tests** of differences between groups, such as with edgeR or DESeq2. Don't normalise them first, as these programs do it themselves.",
+      "`results/quantify/tables/salmon_gene_tpm.tsv` has the **TPM**, to compare genes within a sample, and for figures.",
+      "`results/quantify/tables/salmon_tximport.rds` has the same for R, with the lengths of the genes. DESeq2 reads it with `DESeqDataSetFromTximport()`.",
+      "`results/quantify/tables/assembled_gene_counts.tsv` has the counts with the **new genes** that StringTie found."
+    ))
+  }
+})
+```
+
+```{r assigned}
+section("Read pairs on genes (featureCounts)", {
+  if (nrow(summary) == 0) {
+    no_output("featureCounts", "results/quantify/featurecounts/")
+  } else {
+    names <- c(Assigned = "On one gene", Unassigned_NoFeatures = "On no gene", Unassigned_Ambiguity = "On several genes", Unassigned_MultiMapping = "Several places", Unassigned_Unmapped = "Unmapped")
+    shares <- summary %>%
+      mutate(kind = coalesce(unname(names[status]), "Other reasons")) %>%
+      group_by(sample, kind) %>%
+      summarise(pairs = sum(pairs), .groups = "drop_last") %>%
+      mutate(share = 100 * pairs / sum(pairs)) %>%
+      ungroup()
+    levels <- c(unname(names), "Other reasons")
+    colours <- setNames(PALETTE[c(1, 2, 4, 5, 8, 7)], levels)
+    show_figure(
+      ggplot(shares, aes(share, sample_factor(sample), fill = factor(kind, levels = rev(levels)))) +
+        geom_col() +
+        scale_fill_manual(values = colours, name = NULL, guide = guide_legend(reverse = TRUE)) +
+        labs(x = "Alignments (%)", y = NULL) +
+        theme_report() +
+        library_axis(n_distinct(shares$sample)),
+      "assigned",
+      "What featureCounts did with the read pairs of each sample. Many pairs on no gene come from introns, from DNA, or from an annotation that lacks genes. A pair that fits several places is in this figure once for each of them.",
+      height = rows_height(n_distinct(shares$sample))
+    )
+    wide <- summary %>% select(sample, status, pairs) %>% pivot_wider(names_from = status, values_from = pairs)
+    write_tsv(wide, file.path(ctx$tables, "assigned.tsv"))
+    if (nrow(assembled) > 0) {
+      both <- inner_join(
+        summary %>% filter(status == "Assigned") %>% select(sample, annotation = pairs),
+        assembled %>% filter(status == "Assigned") %>% select(sample, joint = pairs),
+        by = "sample"
+      )
+      show_table(
+        both %>% transmute(Sample = sample, Annotation = fmt_int(annotation), `Joint set` = fmt_int(joint), Gain = fmt_pct(100 * (joint / annotation - 1))),
+        "Read pairs on genes of the annotation, and on genes of the joint set with the assembled ones. A large gain means that the annotation lacks genes, or the ends of genes",
+        "assigned_joint_set",
+        export = both,
+        max_rows = 40
+      )
+    }
+  }
+})
+```
+
+```{r biotypes}
+section("Kinds of genes", {
+  counts <- reference$counts
+  biotypes <- reference$genes$gene_biotype
+  if (length(counts) == 0 || all(biotypes %in% c(NA, "", "unknown"))) {
+    para("The annotation doesn't say what kind of gene each one is.")
+  } else {
+    shares <- as_tibble(rowsum(counts, coalesce(biotypes, "unknown")), rownames = "biotype") %>%
+      pivot_longer(-biotype, names_to = "sample", values_to = "pairs") %>%
+      group_by(sample) %>%
+      mutate(share = 100 * pairs / max(1, sum(pairs))) %>%
+      ungroup()
+    write_tsv(shares, file.path(ctx$tables, "biotypes.tsv"))
+    shares$kind <- top_n_other(shares$biotype, shares$share, n = 6)
+    kinds <- shares %>% group_by(kind) %>% summarise(total = sum(share), .groups = "drop") %>% arrange(kind == "Other", desc(total))
+    show_figure(
+      ggplot(shares, aes(share, sample_factor(sample), fill = factor(kind, levels = rev(kinds$kind)))) +
+        geom_col() +
+        scale_fill_manual(values = category_colours(kinds$kind), name = NULL, guide = guide_legend(reverse = TRUE)) +
+        labs(x = "Counted read pairs (%)", y = NULL) +
+        theme_report() +
+        library_axis(ncol(counts)),
+      "biotypes",
+      "Kinds of genes that the counted read pairs come from. Poly(A) RNA is nearly all protein-coding. More rRNA, or other small RNA, is usual without that selection.",
+      height = rows_height(ncol(counts))
+    )
+  }
+})
+```
+
+```{r top}
+section("The genes with the most reads", {
+  counts <- reference$counts
+  if (length(counts) > 0) {
+    totals <- pmax(1, colSums(counts))
+    share <- sweep(counts, 2, totals, "/") * 100
+    top <- reference$genes %>%
+      mutate(mean_share = rowMeans(share), highest_share = apply(share, 1, max), highest_in = colnames(share)[max.col(share, ties.method = "first")]) %>%
+      arrange(desc(mean_share))
+    show_table(
+      top %>% transmute(Gene = gene_id, Name = coalesce(gene_name, "-"), Biotype = coalesce(gene_biotype, "-"), `Mean share` = fmt_pct(mean_share, 2), `Highest share` = fmt_pct(highest_share, 2), In = highest_in),
+      "Genes with the largest share of the counted read pairs",
+      "top_genes",
+      export = head(top, 1000),
+      max_rows = 15
+    )
+    ranked <- apply(share, 2, function(x) cumsum(sort(x, decreasing = TRUE)))
+    curve <- as_tibble(ranked) %>%
+      mutate(genes = row_number()) %>%
+      filter(genes %in% unique(round(10^seq(0, log10(n()), length.out = 100)))) %>%
+      pivot_longer(-genes, names_to = "sample", values_to = "share")
+    show_figure(
+      ggplot(curve, aes(genes, share, group = sample)) +
+        geom_line(colour = PALETTE[[1]], alpha = 0.6, linewidth = 0.4) +
+        scale_x_log10(labels = function(x) formatC(x, format = "d", big.mark = ",")) +
+        coord_cartesian(ylim = c(0, 100)) +
+        labs(x = "Genes, from the one with the most reads", y = "Share of all reads (%)") +
+        theme_report(),
+      "cumulative_share",
+      "How many genes share how many of the read pairs, one line per sample. A line that starts high belongs to a sample in which few genes take most reads, so the others have less power in a test.",
+      height = 2.8
+    )
+  }
+})
+```
+
+```{r saturation}
+section("Would more reads find more genes?", {
+  counts <- reference$counts
+  if (length(counts) > 0) {
+    curves <- map_dfr(colnames(counts), ~ tibble(sample = .x, pairs = sum(counts[, .x]) * SHARES, found = expected_found(counts[, .x], SHARES, LEAST)))
+    write_tsv(curves, file.path(ctx$tables, "gene_saturation.tsv"))
+    show_figure(
+      ggplot(curves, aes(pairs / 1e6, found, group = sample)) +
+        geom_line(colour = PALETTE[[1]], alpha = 0.6, linewidth = 0.4) +
+        expand_limits(x = 0, y = 0) +
+        labs(x = "Counted read pairs (million)", y = paste("Genes with", LEAST, "pairs or more")) +
+        theme_report(),
+      "gene_saturation",
+      "How many genes each sample would show with less reads, one line per sample. If the lines are flat at their right ends, more animals are worth more than more reads.",
+      height = 2.8
+    )
+  }
+})
+```
+
+```{r salmon}
+section("salmon", {
+  if (nrow(salmon_numbers) == 0) {
+    no_output("salmon", "results/quantify/salmon/")
+  } else {
+    shared <- intersect(colnames(reference$counts), colnames(salmon$counts))
+    common <- intersect(rownames(reference$counts), rownames(salmon$counts))
+    agreement <- map_dbl(salmon_numbers$sample, function(sample) {
+      if (!sample %in% shared || length(common) < 3) return(NA_real_)
+      cor(log2(reference$counts[common, sample] + 1), log2(salmon$counts[common, sample] + 1))
+    })
+    table <- mutate(salmon_numbers, correlation = agreement)
+    show_table(
+      table %>% transmute(
+        Sample = sample, `Clean pairs` = fmt_int(pairs), Mapped = fmt_pct(mapped_pct), `Better on the genome` = fmt_pct(100 * decoys / pairs), `Fragment length` = fmt_int(fragment_length), `Correlation` = fmt_num(correlation, 3)
+      ),
+      "Read pairs that salmon could place on a transcript. Those that fit the genome better come from introns, DNA or genes that the annotation lacks. The correlation is the one with the counts of featureCounts, on a logarithmic scale",
+      "salmon",
+      export = table,
+      max_rows = 60
+    )
+    low <- filter(table, correlation < 0.9)
+    if (nrow(low) > 0) para("**salmon and featureCounts differ** in ", paste0("`", low$sample, "`", collapse = ", "), ". They treat reads that fit several genes in different ways, but the correlation is usually above 0.9.")
+  }
+})
+```
+
+```{r methods}
+section("Methods text", {
+  para("You can use or adapt this text for a paper. It describes what the rules of this module did.")
+  settings <- ctx$params$quantify
+  para(
+    "> Read pairs were counted for each gene with ", tv("featureCounts"), " (options `", settings$featurecounts$extra, "`), according to the strandedness of each library. Only pairs that mapped to one place were counted. ",
+    "Transcripts were quantified with ", tv("salmon"), " (options `", settings$salmon$extra, "`), and their estimates were added up for each gene with ", tv("tximport"), ", with counts from the abundances scaled by the library size ",
+    "and the average length of the transcripts. The joint set of assembled transcripts was quantified with ", tv("featureCounts"), " for genes and ", tv("StringTie"), " for transcripts."
+  )
+})
+```
+
+```{r end}
+report_end(c(
+  tables = "The joined tables of all samples. Take these for your own analysis",
+  featurecounts = "Counts of each sample with the annotation",
+  featurecounts_assembled = "Counts of each sample with the joint set of transcripts",
+  salmon = "salmon's estimates of each sample",
+  stringtie = "Expression of the transcripts in the joint set"
+))
+```

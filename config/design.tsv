@@ -1,0 +1,6 @@
+# The groups of the samples, for the module differential and for the colours in the reports. Tabs between the columns.
+# Each column after sample_id is a property, with any name. Leave a sample out, and the tests don't use it. Example:
+# sample_id	group	batch
+# cow01	treated	first
+# cow02	control	first
+sample_id	group

@@ -1,5 +1,5 @@
-sample_id	library_id	read1	read2
-Sample1_test_S12	L001	FASTQ/RAW/Sample1_test_S12_L001_R1_001.fastq.gz	FASTQ/RAW/Sample1_test_S12_L001_R2_001.fastq.gz
-Sample1_test_S12	L002	FASTQ/RAW/Sample1_test_S12_L002_R1_001.fastq.gz	FASTQ/RAW/Sample1_test_S12_L002_R2_001.fastq.gz
-Sample2_test_S8	L001	FASTQ/RAW/Sample2_test_S8_L001_R1_001.fastq.gz	FASTQ/RAW/Sample2_test_S8_L001_R2_001.fastq.gz
-Sample2_test_S8	L002	FASTQ/RAW/Sample2_test_S8_L002_R1_001.fastq.gz	FASTQ/RAW/Sample2_test_S8_L002_R2_001.fastq.gz
+sample_id	library_id	forward_filename	reverse_filename	forward_adapter	reverse_adapter
+cow01	L001	reads/cow01_L001_R1.fastq.gz	reads/cow01_L001_R2.fastq.gz	AGATCGGAAGAGCACACGTCTGAACTCCAGTCA	AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGT
+cow01	L002	reads/cow01_L002_R1.fastq.gz	reads/cow01_L002_R2.fastq.gz	AGATCGGAAGAGCACACGTCTGAACTCCAGTCA	AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGT
+cow02	L001	reads/cow02_L001_R1.fastq.gz	reads/cow02_L001_R2.fastq.gz	AGATCGGAAGAGCACACGTCTGAACTCCAGTCA	AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGT
+cow03	L001	reads/cow03_L001_R1.fastq.gz	reads/cow03_L001_R2.fastq.gz	AGATCGGAAGAGCACACGTCTGAACTCCAGTCA	AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGT

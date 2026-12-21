@@ -1,29 +1,72 @@
-# Execution parameters
+# Execution parameters. The defaults suit paired Illumina reads of an animal or a plant. docs/05-Library-types.md says what to change
+# for total RNA, for old or poor samples, and for species without introns.
 ---
+reference:
+  star:
+    overhang: 100  # Bases on each side of a known splice junction in the index. Best is the read length minus 1, and 100 is good for all reads from 75 bases
+    extra: ""  # More options for the index, such as "--genomeSAsparseD 2" for half the memory with a large genome
+  salmon:
+    decoys: "True"  # If "True", the genome is in the index too, so that reads from introns don't count for a transcript. It needs about 20 GB of memory for a mammal
+    kmer: 31  # Shorter (such as 23) only if the reads have less than 75 bases. An odd number
+
 preprocess:
   fastp:
-    trim_front1: 0
-    trim_tail1: 0
-    trim_front2: 0
-    trim_tail2: 0
+    length_required: 35  # Shorter reads are removed
+    extra: "--trim_poly_g"  # More options of fastp. Keep it gentle, as hard trimming by quality makes the expression less exact, and STAR clips poor ends itself. "--trim_front1 10" removes 10 bases from the start of the forward reads
+  bowtie2:
+    extra: ""  # More options of Bowtie 2 for the mapping to the contaminants. "--local" for the genome of a species with introns, as reads over a junction fit only in part
 
 align:
   star:
-    mode: ""                    # set to "meta" for metatranscriptome studies, to run STAR without annotation
-    genomeSAindexNbases: 14
-    overhang: 74
-    limitGenomeGenerateRAM: 300647710720
-    sparseD: 1                  # for large genomes, set this value higher
-    genomeChrBinNbits: 18       # reduce this for larger genomes
+    introns: "True"  # "False" for species without introns, such as bacteria, and for contigs of a metagenome
+    twopass: "Basic"  # One of: "Basic", "None". With "Basic", the junctions found in a sample are used for a second mapping of it. It takes about twice the time, and finds more reads over new junctions
+    max_intron: 1000000  # Longest intron, and longest distance between the two reads of a pair. Less for small genomes, such as 10000 for fungi
+    places: 20  # A read that fits more places of the genome counts as unmapped
+    mismatches: 0.04  # Share of the bases of a pair that may differ, so 8 of 200
+    extra: ""  # More options of STAR. They can't be one of those that the rule has already
+  strandedness:
+    library: "auto"  # One of: "auto", "unstranded", "forward", "reverse". "auto" finds it out for each sample. Most kits with dUTP, such as Illumina's stranded ones, are "reverse"
+    stranded: 0.8  # From this share of the reads on one strand, a library counts as stranded
+    unstranded: 0.55  # Up to this share, it counts as unstranded. Between the two, it is unclear, and it counts as unstranded with a warning
+    min_reads: 1000  # Reads on genes that the decision needs. With less, it is unclear
 
 assemble:
   stringtie:
-    tpm: 2
+    extra: ""  # More options for each sample. "-N" for total RNA (ribosomal RNA removed), which has much RNA that isn't spliced yet
+    merge_min_tpm: 1  # A transcript needs this expression in a sample to come into the joint set
+    merge_min_length: 200  # Shorter transcripts are left out of it
+    merge_extra: ""  # More options for the joint set
 
 quantify:
   featurecounts:
-    attributetype: "gene_id"    # RNA-seq: "gene_id"; metagenomics: "ID" (if Snakebite-Holoruminant-MetaG output is used as input)
-    featuretype: "exon"         # "exon", "transcript" or "gene"; metagenomics: "CDS"
-    strandtype: "1"             # "0" unstranded, "1" stranded, "2" reverse stranded
-  rsem:
-    paired: "--paired-end"      # set to "" for single-end reads
+    extra: "-B -C"  # More options of featureCounts. -B counts only pairs with both reads mapped, -C none with reads on two chromosomes
+  salmon:
+    samplings: 0  # Samplings that say how certain each estimate is. 20 or more for tests of transcripts, which need them. They take time and disk space
+    extra: "--seqBias --gcBias"  # More options of salmon. These two correct for what the sequences of the fragments do to their number
+
+qc:
+  duplicates:
+    distance: 2500  # For optical duplicates: 2500 for patterned flow cells (NovaSeq, HiSeq X, 3000, 4000), 100 for older ones
+  expression:
+    genes: 500  # The PCA and the distances between the samples use this many genes, those with the largest differences
+    ics_components: 3  # Principal components that go into the independent components, which show outliers. 0 for none
+  samples:  # A sample beyond a limit gets WARN in the sample table. Nothing is removed
+    min_pairs: 10000000  # Read pairs that map to the genome
+    min_mapped: 70  # Percent of the clean pairs that map to one place of the genome
+    min_exonic: 50  # Percent of the mapped bases in exons. Total RNA has less than poly(A) RNA, so set it to 25 there
+    max_intergenic: 30  # Percent of the mapped bases between the genes. High values come from DNA in the sample, or from a poor annotation
+    max_rrna: 10  # Percent of the bases in ribosomal RNA
+    max_duplicates: 60  # Percent of the mapped pairs
+    max_bias: 2  # How much more the 3' ends of the transcripts are covered than the 5' ends. High values come from broken RNA
+    min_genes: 8000  # Genes with 10 read pairs or more
+
+differential:
+  edger:
+    counts: "featurecounts"  # One of: "featurecounts", "salmon"
+    formula: "~ group"  # What the expression may depend on, with columns of config/design.tsv. "~ group + batch" corrects for a batch
+    numbers: ""  # Columns that are numbers and not groups, comma-separated, such as "age"
+    contrasts:  # The comparisons, each with a name that you choose: "column,group,reference". A positive change is more in the group
+#      treatment: "group,treated,control"
+    min_count: 10  # Genes need about this many read pairs in as many samples as the smallest group has
+    fdr: 0.05  # Share of false ones among the genes that are called different
+    fold_change: 1  # Smallest change that counts. 1.2 tests for more than 1.2 times, and not just for any change

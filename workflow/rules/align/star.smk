@@ -1,91 +1,81 @@
-if params["align"]["star"]["mode"] == "meta":
+rule align__star__map:
+    """Map all libraries of one sample to the genome, across splice junctions"""
+    input:
+        index=rules.reference__star__index.output,
+        forward_=clean_reads_of_sample(1),
+        reverse_=clean_reads_of_sample(2),
+    output:
+        bam=temp(STAR / "{sample_id}.unsorted.bam"),
+        stats=STAR / "{sample_id}.Log.final.out",
+        junctions=STAR / "{sample_id}.SJ.out.tab",
+        counts=STAR / "{sample_id}.ReadsPerGene.out.tab",
+    log:
+        STAR / "{sample_id}.log",
+    benchmark:
+        STAR / "benchmark/{sample_id}.tsv"
+    container:
+        docker["star"]
+    params:
+        forward_=lambda wildcards, input: ",".join(input.forward_),
+        reverse_=lambda wildcards, input: ",".join(input.reverse_),
+        read_groups=read_groups,
+        splicing=splicing_options(params["align"]["star"]),
+        places=params["align"]["star"]["places"],
+        mismatches=params["align"]["star"]["mismatches"],
+        extra=params["align"]["star"]["extra"],
+    threads: esc("cpus", "align__star__map")
+    resources:
+        runtime=esc("runtime", "align__star__map"),
+        mem_mb=esc("mem_mb", "align__star__map"),
+        cpus_per_task=esc("cpus", "align__star__map"),
+        slurm_partition=esc("partition", "align__star__map"),
+        gres=lambda wc, attempt: f"{get_resources(wc, attempt, 'align__star__map')['nvme']}",
+        attempt=esc("attempt", "align__star__map"),
+    shell:
+        """
+        try_log={log}.try{resources.attempt}
+        exec > "$try_log" 2>&1
+        debug "sample={wildcards.sample_id} threads={threads} splicing={params.splicing} extra={params.extra}"
 
-    rule align__star__map:
-        """Map one sample's fully preprocessed reads to the reference genome (STAR, metatranscriptome mode: no annotation)"""
-        input:
-            index=rules.reference__star_index__genome.output,
-            r1=get_final_read1,
-            r2=get_final_read2,
-        output:
-            bam=GENOME_STAR / "{sample_id}.bam",
-            logdir=directory(GENOME_STAR / "{sample_id}"),
-        log:
-            GENOME_STAR / "{sample_id}.log"
-        benchmark:
-            GENOME_STAR / "benchmark" / "{sample_id}.tsv"
-        params:
-            index=str(STAR_INDEX_GENOME),
-            tmpdir=lambda wc: str(GENOME_STAR / wc.sample_id / "tmp"),
-            prefix=lambda wc: str(GENOME_STAR / wc.sample_id / f"{wc.sample_id}_"),
-        threads: esc("cpus", "align__star__map")
-        resources:
-            runtime=esc("runtime", "align__star__map"),
-            mem_mb=esc("mem_mb", "align__star__map"),
-            cpus_per_task=esc("cpus", "align__star__map"),
-            slurm_partition=esc("partition", "align__star__map"),
-            gres=lambda wc, attempt: f"{get_resources(wc, attempt, 'align__star__map')['nvme']}",
-            attempt=get_attempt,
-        container:
-            docker["star"]
-        shell:
-            """
-            exec > {log} 2>&1
-            rm -rf {params.tmpdir}
-            mkdir -p {output.logdir}
+        # Next to the results, as the temporary files can be larger than $TMPDIR
+        work={output.bam}.tmp
+        rm -rf "$work"
+        mkdir -p "$work"
 
-            STAR --genomeDir {params.index} --outTmpDir {params.tmpdir} \
-                 --readFilesIn {input.r1} {input.r2} --readFilesCommand zcat \
-                 --outSAMunmapped Within --outSAMtype BAM Unsorted SortedByCoordinate \
-                 --outSAMattrIHstart 0 --outFilterIntronMotifs RemoveNoncanonical \
-                 --runThreadN {threads} --alignSoftClipAtReferenceEnds No \
-                 --outFileNamePrefix {params.prefix}
+        STAR --runThreadN {threads} \
+            --genomeDir {input.index} \
+            --readFilesIn {params.forward_} {params.reverse_} \
+            --readFilesCommand gzip -dc \
+            --outSAMattrRGline {params.read_groups} \
+            {params.splicing} \
+            --outFilterMultimapNmax {params.places} \
+            --outFilterMismatchNmax 999 \
+            --outFilterMismatchNoverReadLmax {params.mismatches} \
+            --alignSJoverhangMin 8 \
+            --alignSJDBoverhangMin 1 \
+            --quantMode GeneCounts \
+            --outSAMtype BAM Unsorted \
+            --outSAMunmapped Within \
+            --outSAMattributes NH HI AS NM MD \
+            --outTmpDir "$work/star" \
+            --outFileNamePrefix "$work/" \
+            {params.extra}
 
-            mv {params.prefix}Aligned.sortedByCoord.out.bam {output.bam}
-            """
+        mv "$work/Aligned.out.bam" {output.bam}
+        mv "$work/Log.final.out" {output.stats}
+        mv "$work/SJ.out.tab" {output.junctions}
+        mv "$work/ReadsPerGene.out.tab" {output.counts}
+        rm -rf "$work"
 
-else:
+        mv "$try_log" {log}
+        """
 
-    rule align__star__map:
-        """Map one sample's fully preprocessed reads to the reference genome and transcriptome (STAR)"""
-        input:
-            index=rules.reference__star_index__genome.output,
-            annotation=features["references"]["annotation"],
-            r1=get_final_read1,
-            r2=get_final_read2,
-        output:
-            bam=GENOME_STAR / "{sample_id}.bam",
-            transcriptome_bam=GENOME_STAR / "{sample_id}" / "{sample_id}_Aligned.toTranscriptome.out.bam",
-            logdir=directory(GENOME_STAR / "{sample_id}"),
-        log:
-            GENOME_STAR / "{sample_id}.log"
-        benchmark:
-            GENOME_STAR / "benchmark" / "{sample_id}.tsv"
-        params:
-            index=str(STAR_INDEX_GENOME),
-            tmpdir=lambda wc: str(GENOME_STAR / wc.sample_id / "tmp"),
-            prefix=lambda wc: str(GENOME_STAR / wc.sample_id / f"{wc.sample_id}_"),
-        threads: esc("cpus", "align__star__map")
-        resources:
-            runtime=esc("runtime", "align__star__map"),
-            mem_mb=esc("mem_mb", "align__star__map"),
-            cpus_per_task=esc("cpus", "align__star__map"),
-            slurm_partition=esc("partition", "align__star__map"),
-            gres=lambda wc, attempt: f"{get_resources(wc, attempt, 'align__star__map')['nvme']}",
-            attempt=get_attempt,
-        container:
-            docker["star"]
-        shell:
-            """
-            exec > {log} 2>&1
-            rm -rf {params.tmpdir}
-            mkdir -p {output.logdir}
 
-            STAR --genomeDir {params.index} --outTmpDir {params.tmpdir} \
-                 --readFilesIn {input.r1} {input.r2} --readFilesCommand zcat \
-                 --outFilterType BySJout --outSAMunmapped Within --outSAMtype BAM SortedByCoordinate \
-                 --outSAMstrandField intronMotif --outSAMattrIHstart 0 --outFilterIntronMotifs RemoveNoncanonical \
-                 --runThreadN {threads} --quantMode TranscriptomeSAM --outWigType bedGraph --outWigStrand Stranded \
-                 --alignSoftClipAtReferenceEnds No --outFileNamePrefix {params.prefix}
-
-            mv {params.prefix}Aligned.sortedByCoord.out.bam {output.bam}
-            """
+rule align__star:
+    """STAR's numbers for all samples"""
+    input:
+        [
+            STAR / f"{sample_id}.{ending}"
+            for sample_id in SAMPLES
+            for ending in ("Log.final.out", "SJ.out.tab", "ReadsPerGene.out.tab")
+        ],

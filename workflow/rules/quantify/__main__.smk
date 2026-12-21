@@ -1,13 +1,13 @@
+include: "__functions__.smk"
 include: "featurecounts.smk"
-include: "rsem.smk"
+include: "salmon.smk"
+include: "stringtie.smk"
+
 
 rule quantify:
-    """Quantify every sample's aligned reads against the reference annotation and the merged
-    StringTie assembly (featureCounts)
-
-    RSEM's quantify__rsem__calculate_expression is kept available but not part of this
-    default target, mirroring reference__rsem_index__build.
-    """
+    """Count the reads of each gene and transcript"""
     input:
-        expand(str(QUANT_FEATURECOUNTS_REFERENCE / "{sample_id}_fc.txt"), sample_id=SAMPLES),
-        expand(str(QUANT_FEATURECOUNTS_STRINGTIE / "{sample_id}_fc.txt"), sample_id=SAMPLES),
+        rules.quantify__featurecounts.input,
+        rules.quantify__salmon.input,
+        rules.quantify__stringtie.input,
+        PIPELINE_REPORT / "quantify.pdf",

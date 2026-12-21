@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Writes the files that MultiQC would write, see singularity. It looks for the folders that the rule gives
+set -euo pipefail
+folder="" name="" inputs=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --outdir) folder=$2; shift 2 ;;
+        --filename) name=${2%.html}; shift 2 ;;
+        --title | --ignore) shift 2 ;;
+        -*) shift ;;
+        *) inputs+=("$1"); shift ;;
+    esac
+done
+for input in "${inputs[@]}"; do ls -d "$input"; done
+mkdir -p "$folder/${name}_data"
+echo "MultiQC can't run where Docker imitates an Intel processor. This page is a placeholder." | tee "$folder/$name.html" "$folder/${name}_data/multiqc.log"

@@ -1,12 +1,13 @@
 include: "__functions__.smk"
-include: "concatenate.smk"
 include: "fastp.smk"
-include: "fastqc.smk"
+include: "bowtie2.smk"
+include: "clean.smk"
+
 
 rule preprocess:
-    """Concatenate lanes per sample, trim adapters, and QC the results"""
+    """Remove adapters, poor reads, and the reads of contaminants such as ribosomal RNA"""
     input:
-        expand(str(TRIMMED / "{sample_id}_R1.trimmed.fastq.gz"), sample_id=SAMPLES),
-        expand(str(TRIMMED / "{sample_id}_R2.trimmed.fastq.gz"), sample_id=SAMPLES),
-        rules.preprocess__multiqc__concatenated.output,
-        rules.preprocess__multiqc__trimmed.output,
+        rules.preprocess__fastp.input,
+        rules.preprocess__bowtie2.input,
+        rules.preprocess__clean.input,
+        PIPELINE_REPORT / "preprocess.pdf",
