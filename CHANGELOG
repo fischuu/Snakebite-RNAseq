@@ -3,6 +3,17 @@
 
 Version 2.0.*:
 -----------
+3: As in Snakebite-Holoruminant-MetaG 0.8.0: a new resource set tiny (60 minutes, 2000 MB, one CPU) for steps that take
+    seconds, and the start stops with a clear message when escalation.yaml names a resource set that config.yaml
+    doesn't have, instead of a KeyError in the first job of that rule. A project keeps its own config/: if you take
+    new lines with tiny into its escalation.yaml, copy the set from the pipeline's config.yaml too.
+    helpers__samtools__faidx_fa starts with tiny, then small.
+    reads__link__run runs where Snakemake runs, not as a job of the cluster (localrules), as it only makes links and
+    waited in the queue as long as a big job.
+    test_error, the rule that fails on purpose to try out retries, only exists with test_error: "True" in
+    config.yaml (new setting, off without the line), so it no longer shows up in the list of rules of every project
+    and in Snakekeeper. Its line in escalation.yaml is gone, so it gets small, medium, large.
+    No command changed, so nothing runs again. Tried: the tests of the functions and dry runs; not on SLURM.
 2: The profile Roihu sets max-checksum-file-size: 0, as in Snakebite-Holoruminant-MetaG 0.7.1. Snakemake 9 records a job
     that failed as if it had finished, with the checksums of its inputs under 1 MB, its settings and its command, and
     then removes the results of that job. If the steps after it have results from an earlier run, the next start finds

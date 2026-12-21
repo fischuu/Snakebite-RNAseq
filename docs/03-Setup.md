@@ -54,7 +54,8 @@ The genome, its genes and the contaminants, see [Installation](02-Installation.m
 ## config/config.yaml
 
 `pipeline_folder` is the folder of the pipeline. `result_checksums` says whether each job writes the md5 of its results. `resource_sets` has the sizes of the
-SLURM jobs. The defaults are for CSC's Roihu, so check them on another system.
+SLURM jobs. The defaults are for CSC's Roihu, so check them on another system. The smallest, `tiny`, is for steps that take seconds.
+`test_error: "True"` adds the rule `test_error`, which fails on purpose, to try out retries on a cluster. It is for developers, and off without the line.
 
 ## config/escalation.yaml
 

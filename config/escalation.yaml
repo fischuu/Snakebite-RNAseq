@@ -1,7 +1,7 @@
 # The resource sets of config.yaml that each rule tries, in this order: a job that fails is started again with the next
 # set. Rules that aren't listed try small, medium and large. One set means no retry.
 helpers__fastqc: small, part_large
-helpers__samtools__faidx_fa: small, medium
+helpers__samtools__faidx_fa: tiny, small
 helpers__samtools__index_bam: part, part_large
 
 reads__link__run: small  # Only makes links
@@ -53,5 +53,3 @@ report__qc: small, medium
 report__quantify: small, medium
 report__reads: small, medium
 report__reference: small, medium
-
-test_error: small  # Fails on purpose
