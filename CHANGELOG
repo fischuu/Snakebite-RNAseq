@@ -3,6 +3,20 @@
 
 Version 2.0.*:
 -----------
+2: The profile Roihu sets max-checksum-file-size: 0, as in Snakebite-Holoruminant-MetaG 0.7.1. Snakemake 9 records a job
+    that failed as if it had finished, with the checksums of its inputs under 1 MB, its settings and its command, and
+    then removes the results of that job. If the steps after it have results from an earlier run, the next start finds
+    no reason to run the job again: it says "Nothing to be done", or runs other jobs, and the results after the failed
+    job stay the old ones. With the new line, Snakemake decides by the times of the files alone whether an input is new,
+    so it sees an input that changed, such as the sample sheet, or a small table that an earlier step made new. The line
+    doesn't help if a setting or the command of the failed job's rule changed, as after a new value in the configuration
+    or an update of the pipeline, or if an input became empty. So after a run that ended with a failed job, look whether
+    the next start lists the rule that failed, and if not, start it with --forcerun <rule>. The price of the line: a
+    file that is written again with the same content makes the jobs that read it run again. No rule changed, so nothing
+    runs again because of this version. The line needs Snakemake 9.0 or newer, and the run script loads 9.27.1. A
+    project has its own profile: add the line to config/profiles/<cluster>/config.yaml of the project. Tried for MetaG
+    with small workflows and local jobs on Snakemake 9.11.8 and 9.27.1. Not tried with this pipeline, with SLURM, or on
+    Roihu.
 1: The pipeline is new, in the shared layout of the Snakebite pipelines (Snakebite-Holoruminant-MetaG 0.7.0) and with
     the tools that are best practice in 2026. The results differ from those of version 1.0, so don't mix both in one study, and make a
     new project folder: the configuration, the folders of the results and the names of the rules have all changed.
