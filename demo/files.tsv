@@ -1,0 +1,23 @@
+# The files of the demo: where each one goes in the project, and where it comes from. workflow/scripts/setup_demo.py reads this.
+#
+# bytes, md5       of the file at the address, as ENA publishes them
+# unpack           empty: the file as it is. gunzip: unpacked. untar: the archive becomes a folder with this path
+# records          only the first records of a FASTQ file are kept, and the download stops after them. Empty: the whole file
+# records_md5      the md5 of the text of these records, not compressed
+path	address	bytes	md5	unpack	records	records_md5
+reads/SRR8933537_1.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/007/SRR8933537/SRR8933537_1.fastq.gz	332741913	9a7a0ce2a9e634a0bcd7372388cc034c			
+reads/SRR8933537_2.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/007/SRR8933537/SRR8933537_2.fastq.gz	337851141	5d21878cbbaddffd7fb04fb3adc3602b			
+reads/SRR8933536_1.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/006/SRR8933536/SRR8933536_1.fastq.gz	358238395	44f1ea75c344780bb28456e19acc420a			
+reads/SRR8933536_2.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/006/SRR8933536/SRR8933536_2.fastq.gz	357749016	bbebd16029cfbdd2ebd3b6c9cd9ee93e			
+reads/SRR8933535_1.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/005/SRR8933535/SRR8933535_1.fastq.gz	356027140	c92517e28dc01cff9fcc1032d370ef5c			
+reads/SRR8933535_2.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/005/SRR8933535/SRR8933535_2.fastq.gz	364386960	76486e77eea572408d021ad5a3c8c973			
+reads/SRR8933512_1.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/002/SRR8933512/SRR8933512_1.fastq.gz	322874465	92e654c84f9d7a5c15d5e9e5deeb7bdf			
+reads/SRR8933512_2.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/002/SRR8933512/SRR8933512_2.fastq.gz	329513673	9fc893971df6b261c1abb5018b7b50ca			
+reads/SRR8933511_1.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/001/SRR8933511/SRR8933511_1.fastq.gz	356756582	c6e89d6eeb575f21be768978ca2cefeb			
+reads/SRR8933511_2.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/001/SRR8933511/SRR8933511_2.fastq.gz	362697547	c1a25967c57e92bf3a7d814848f3780a			
+reads/SRR8933506_1.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/006/SRR8933506/SRR8933506_1.fastq.gz	331349701	88f82ea006645313a9f489b50d6d3292			
+reads/SRR8933506_2.fastq.gz	https://ftp.sra.ebi.ac.uk/vol1/fastq/SRR893/006/SRR8933506/SRR8933506_2.fastq.gz	341198947	66cbe47186f5b4d392729c0094dc8922			
+resources/reference/Saccharomyces_cerevisiae.R64-1-1.dna_sm.toplevel.fa.gz	https://ftp.ensembl.org/pub/release-116/fasta/saccharomyces_cerevisiae/dna/Saccharomyces_cerevisiae.R64-1-1.dna_sm.toplevel.fa.gz	3871027	adac60f4e15757da32ad2d2b06f18529			
+resources/reference/Saccharomyces_cerevisiae.R64-1-1.63.gtf.gz	https://ftp.ensembl.org/pub/release-116/gtf/saccharomyces_cerevisiae/Saccharomyces_cerevisiae.R64-1-1.63.gtf.gz	595453	7e8392ec227f81b9c0dfb3be0015c085			
+resources/reference/silva-euk-18s-id95.fasta	https://raw.githubusercontent.com/sortmerna/sortmerna/v4.3.4/data/rRNA_databases/silva-euk-18s-id95.fasta	13259584	878a413765d09c3ec75409fb1d1573f1			
+resources/reference/silva-euk-28s-id98.fasta	https://raw.githubusercontent.com/sortmerna/sortmerna/v4.3.4/data/rRNA_databases/silva-euk-28s-id98.fasta	14945070	cbb973e63f52981bd591de0404df5839			

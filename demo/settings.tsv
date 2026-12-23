@@ -1,0 +1,9 @@
+file	key	value
+features.yaml	genome	"resources/reference/Saccharomyces_cerevisiae.R64-1-1.dna_sm.toplevel.fa.gz"
+features.yaml	annotation	"resources/reference/Saccharomyces_cerevisiae.R64-1-1.63.gtf.gz"
+features.yaml	decontamination	{rrna_18s: "resources/reference/silva-euk-18s-id95.fasta", rrna_28s: "resources/reference/silva-euk-28s-id98.fasta"}
+params.yaml	align.star.max_intron	10000
+params.yaml	qc.duplicates.distance	100
+params.yaml	qc.samples.min_pairs	5000000
+params.yaml	qc.samples.min_genes	5000
+params.yaml	differential.edger.contrasts	{anaerobic: "group,anaerobic,aerobic"}

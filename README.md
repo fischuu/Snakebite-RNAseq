@@ -44,6 +44,18 @@ and a text for the methods section of a paper.
 
 A project of version 1.0 or before can't go on with this version. The [CHANGELOG](CHANGELOG) says what is different, and why.
 
+# Demo run
+
+To see the whole pipeline work before you have data of your own, there is a demo with public data: RNA-seq of yeast grown with and without oxygen,
+three replicates each.
+
+```bash
+python3 workflow/scripts/setup_demo.py --project <new folder> --account <SLURM account>
+```
+
+It downloads the reads from ENA, the genome, its genes and the ribosomal RNA to remove, checks them and sets up the project folder. See
+[demo/README.md](demo/README.md) for the data, what to expect and how to cite them.
+
 # Contact
 
 Please use the issue tracker on GitHub.

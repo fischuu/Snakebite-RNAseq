@@ -3,6 +3,23 @@
 
 Version 2.0.*:
 -----------
+4: New: a demo run. demo/ names a fixed public dataset that goes through the whole pipeline: stranded RNA-seq of baker's
+    yeast in chemostats with and without oxygen, three biological replicates each (ENA study PRJNA531619, six runs,
+    taken whole; Doughty et al. 2020, Nature Communications). With the genome R64-1-1 and its genes from Ensembl and two
+    files of ribosomal RNA of SortMeRNA, 16 files and 4.2 GB. The settings of the demo name these files, the longest
+    intron for fungi, limits for the number of pairs and genes that fit yeast, and the contrast of the two groups.
+    python3 workflow/scripts/setup_demo.py --project <new folder> makes the project folder as for any project, downloads
+    the files of demo/files.tsv where it is called, so on a login node, checks each against its checksum, writes the
+    tables and the settings of the demo into config/, and says what is missing and how to go on. A download that broke
+    goes on with a second call. --list only shows what would come. Nothing is a rule, as compute nodes may have no
+    network. demo/README.md says what the data are, what to expect and how to cite them, and the script prints the
+    citation.
+    The script and its test (tests/functions/test_demo.py) are those of Snakebite-Holoruminant-MetaG 0.9.1. The test
+    also sets up a project with this demo, without the downloads.
+    Tried: the script's functions one by one, with planted files, and the set-up of a project with this demo without the
+    downloads. The sizes and checksums of all files agree with ENA, Ensembl and GitHub. No rule has run on these data,
+    so a whole run of the demo on a cluster is still to come.
+    Nothing in workflow/rules/ or config/ changed, so nothing runs again.
 3: As in Snakebite-Holoruminant-MetaG 0.8.0: a new resource set tiny (60 minutes, 2000 MB, one CPU) for steps that take
     seconds, and the start stops with a clear message when escalation.yaml names a resource set that config.yaml
     doesn't have, instead of a KeyError in the first job of that rule. A project keeps its own config/: if you take

@@ -42,6 +42,8 @@ input:
 needs:
   - "Memory of about 10 times the size of the genome for the mapping, so 30 GB for a mammal."
   - "For the tests, the groups of the samples, with 5 or more in each if possible. Sequences to remove, such as ribosomal RNA, are optional."
+links:
+  Demo run with public data: demo/README.md
 
 # One entry for each folder in workflow/rules/. `first: true` marks the results to look at first.
 modules:
