@@ -3,6 +3,10 @@
 
 Version 2.0.*:
 -----------
+5: New: the demo can be set up with one button in Snakekeeper, which also downloads what is needed and starts the run. For this,
+   runs.tsv of the demo names what can be run: all and core. setup_demo.py has --run <name>, --databases (downloads the databases
+   that are missing, for pipelines whose demo has any) and --json (what there is, for programs). A download that broke now goes on
+   in the middle of the file.
 4: New: a demo run. demo/ names a fixed public dataset that goes through the whole pipeline: stranded RNA-seq of baker's
     yeast in chemostats with and without oxygen, three biological replicates each (ENA study PRJNA531619, six runs,
     taken whole; Doughty et al. 2020, Nature Communications). With the genome R64-1-1 and its genes from Ensembl and two

@@ -14,6 +14,9 @@ The first command shows what would be downloaded. The second one makes the proje
 references on the computer where you call it, so on a login node, checks them, and writes the sample sheet, the design and the settings. It
 starts nothing: it ends with the commands to go on with. If a download breaks, call it again with the same folder.
 
+**In Snakekeeper**, the button **Demo** of this pipeline does all of this and starts the run when everything is there. It offers the runs of
+`runs.tsv`: `all` and `core`. By hand, `--run <name>` prepares one of them.
+
 ## The data
 
 Baker's yeast (*Saccharomyces cerevisiae*, strain CEN.PK113-7D) with and without oxygen, from the European Nucleotide Archive (ENA), study
