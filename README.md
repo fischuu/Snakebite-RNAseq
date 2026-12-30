@@ -86,10 +86,8 @@ The report of each module lists its tools with their versions and their papers. 
 This is a new implementation of the pipeline that was here up to version 1.0, which is in the history of this repository. It keeps its
 main path of fastp, STAR, StringTie and featureCounts, and the [CHANGELOG](CHANGELOG) lists what changed.
 
-The layout, the configuration, the resource escalation and the report code come from
-[Snakebite-Holoruminant-MetaG](https://github.com/fischuu/Snakebite-Holoruminant-MetaG) (version 0.7.0), which was re-implemented from code that was originally derived from
-[`mg_assembly`](https://github.com/3d-omics/mg_assembly). Its README describes this in detail. The module layout, the rule naming
-scheme and some helper code are shared with `mg_quant`, whose notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+The layout, the configuration, the resource escalation and the report code follow the Snakebite standard and are shared by all Snakebite
+pipelines. The notices for code of others are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Several settings follow [nf-core/rnaseq](https://nf-co.re/rnaseq), without any of its code.
 

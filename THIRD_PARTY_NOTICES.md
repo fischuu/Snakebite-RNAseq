@@ -4,7 +4,7 @@ See "Provenance and acknowledgements" in [README.md](README.md) for how this pip
 
 ## mg_quant
 
-The module layout, the rule naming scheme and some helper code are shared with `mg_quant`
+Some small helper rules, such as those for samtools and FastQC in `workflow/rules/helpers/`, are shared with `mg_quant`
 (https://github.com/3d-omics/mg_quant), whose main authors according to its commit history are Jorge
 Langa and Antton Alberdi. Its licence notice is reproduced here as published:
 

@@ -11,8 +11,8 @@ Checks to run when you change the pipeline.
 | `real_tools/run.sh <project> <targets>` | The pipeline works from the reads to the reports with its real containers | Docker, Snakemake |
 | `real_tools/check_results.py <project>` | The results of such a run are right: the types of the libraries, the counts, the new transcripts, the genes that differ and so on that were put into the data | Python |
 
-The resource escalation and the checksums of the results are the same code as in Snakebite-Holoruminant-MetaG, which has
-tests for them (`tests/escalation/`, `tests/result_checksums/`).
+The resource escalation and the checksums of the results are shared by all Snakebite pipelines. Their
+tests are in Snakebite-Holoruminant-MetaG (`tests/escalation/`, `tests/result_checksums/`).
 
 ## The run with the real tools
 

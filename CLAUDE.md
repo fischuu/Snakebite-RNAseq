@@ -8,10 +8,11 @@ Paired short reads of bulk RNA to the expression of genes and transcripts: fastp
 gffcompare, featureCounts, salmon, quality of the samples, and edgeR as the optional module `differential`. Snakebite-RNAseq is a Snakemake
 pipeline on the shared Snakebite architecture. It runs on HPC (SLURM) with every tool in a container (`config/.docker.yml`).
 
-**Snakebite-Holoruminant-MetaG is the reference** for layout, syntax and philosophy. When something isn't described here, look
-at how its current `main` does it, and read its `CLAUDE.md`. The shared parts are those of its version 0.7.0: `workflow/rules/helpers/`, `workflow/rules/report/__functions__.smk`, `workflow/scripts/result_checksums.py`,
-`workflow/scripts/R/render_report.R`, `report_helpers.R`, and the lower half of `workflow/Snakefile`. Fix a mistake in them
-there first.
+**The pipeline follows the Snakebite standard** for layout, syntax and philosophy. Its written rules are in
+`../Snakebite-standard/skill/references/`. When something isn't described there, look at how the other pipelines do it. These parts are
+shared by all of them: `workflow/rules/helpers/`, `workflow/rules/report/__functions__.smk`, `workflow/scripts/result_checksums.py`,
+`workflow/scripts/R/render_report.R`, `report_helpers.R`, and the lower half of `workflow/Snakefile`. Don't fix a mistake in them only
+here: `sync.py` in `Snakebite-standard` carries a fix to all pipelines.
 
 ## Part of Snakepit
 
@@ -23,7 +24,7 @@ changes in the others. The guidelines for all parts are in the repository `Snake
 | `CHANGE_MAP.md` | What else changes when something changes. Read it before you change something that others could notice |
 | `skill/references/` | The written rules of the pipelines: layout, rules, configuration, checks |
 | `python3 check.py --fast` | Looks whether all parts still fit together. Run it after such a change |
-| `python3 sync.py` | Carries code that the pipelines share, with Snakebite-Holoruminant-MetaG as the reference. Don't copy it by hand |
+| `python3 sync.py` | Carries the code that all pipelines share. Don't copy it by hand |
 
 If it isn't there, clone it next to this repository. If you have no access to it, say in the description of your change which shared files you touched.
 
@@ -52,7 +53,7 @@ Modules, in the order of the pipeline: `reads` → `reference` → `preprocess` 
 - `demo/` is the demo of the pipeline: a fixed public dataset that goes through all of it. `demo/files.tsv` has the files with their
   addresses and checksums, `demo/samples.tsv` the sample sheet, `demo/settings.tsv` the settings that differ from `config/`, and
   `demo/README.md` what the data are and how to cite them. `workflow/scripts/setup_demo.py` makes a project from it on a login node. It
-  is no rule, as compute nodes may have no network. The script and `tests/functions/test_demo.py` are MetaG's. If a setting or a column
+  is no rule, as compute nodes may have no network. The script and `tests/functions/test_demo.py` are shared by all pipelines. If a setting or a column
   of the sample sheet gets another name, change the demo too: the test sets up a project with it.
 - `docs/pipeline.yaml` says what the pipeline and each module are for, and http://snakep.it is made from it. Change it when a module is
   added, a result moves or the tests get further. Its text is public.

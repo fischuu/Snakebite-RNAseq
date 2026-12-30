@@ -1,4 +1,4 @@
-# Shared code of the module reports (workflow/scripts/R/<module>.Rmd), adapted from Snakebite-Holoruminant-MetaG.
+# Shared code of the module reports (workflow/scripts/R/<module>.Rmd), most of it the same in all Snakebite pipelines.
 #
 # render_report.R defines project_folder, pipeline_folder, features_file, sample_file, rule_table and
 # pipeline_version, renders the Rmd, and this file is sourced from its first chunk. All chunks run
